@@ -12,91 +12,85 @@ export interface BakersLoreEntry {
 export const BAKERS_LORE: Record<LandmarkId, BakersLoreEntry> = {
   bakery: {
     id: 'bakery',
-    eyebrow: 'Guildhall · Est. 1847',
-    bakeStamp: '350°F · Hearth Fired',
+    eyebrow: 'North Square · Oven No. 1',
+    bakeStamp: '180°C · Dark Rye & Honey',
     description:
-      'Every loaf of dark spiced honey-bread in the valley rises beneath Zuckerhaus’s spun-sugar clockface. When the gilded hands strike the hour, warm cardamom steam curls from the copper chimney.',
+      'The clock runs three minutes fast so nobody burns the morning lebkuchen. When the copper chimney puffs cardamom smoke, pull up a stool; fresh trays hit the rack in two minutes.',
     ingredients: [
-      'Blackstrap molasses',
-      'Crushed green cardamom',
-      'Spun amber sugar panes',
-      'Whipped royal icing'
+      'Rye dough dark with blackstrap molasses',
+      'Hand-piped peppermint dial & pretzel rafters',
+      'Poured amber sugar-glass panes'
     ],
-    defaultActionLabel: 'Stoke the Hearth Oven'
+    defaultActionLabel: 'Stoke the Ovens'
   },
 
   windmill: {
     id: 'windmill',
-    eyebrow: 'North Ridge Mill',
-    bakeStamp: 'Stone-Ground · Frost Sifted',
+    eyebrow: 'Northwest Knoll',
+    bakeStamp: 'Fine Sift · Double Milled',
     description:
-      'Four wafer-latticed sails catch the alpine updraft, milling crisp sugar crystals into the snowfall that dusts every roof. Local bakers swear a breeze from the north ridge makes the sweetest meringue.',
+      'Four wafer-lattice blades grind rock sugar into the powder that keeps every roof looking freshly snowed on. The miller refuses to sweep the front steps, calling it free icing.',
     ingredients: [
-      'Toasted almond flour',
-      'Peppermint cane spars',
-      'Pearl sugar crystals',
-      'Cinnamon bark glaze'
+      'Toasted wafer sails on candy-cane spars',
+      'Coarse pearl sugar, stone-milled fine',
+      'Cinnamon-glazed timber collar'
     ],
-    defaultActionLabel: 'Catch an Alpine Gust'
+    defaultActionLabel: 'Catch the Alpine Gust'
   },
 
   chapel: {
     id: 'chapel',
-    eyebrow: 'East Belltower',
-    bakeStamp: 'Slow-Baked · Amber Glazed',
+    eyebrow: 'East Terrace',
+    bakeStamp: 'Hard Crack · 150°C',
     description:
-      'Tall lancet windows of melted apricot barley-sugar cast honeyed light across the snowdrifts after dusk. Its cast-caramel steeple bell rings softly whenever a fresh batch cools on the sill.',
+      'Built mostly as an excuse to see how thin melted apricot candy could pour before it snapped. The cast-caramel steeple bell has a surprisingly crisp ping for something you can eat.',
     ingredients: [
-      'Apricot barley-sugar glass',
-      'Ceylon cinnamon quills',
-      'Clove-spiced dark crumb',
-      'Piped lace filigree'
+      'Pulled apricot & rose barley-sugar glass',
+      'Cast-caramel bell in a clove-crumb spire',
+      'Scalloped royal-icing rose window'
     ],
-    defaultActionLabel: 'Ring the Caramel Bell'
+    defaultActionLabel: 'Ring the Chapel Bell'
   },
 
   apothecary: {
     id: 'apothecary',
-    eyebrow: 'West Herbary',
-    bakeStamp: 'Small-Batch · Cold Steeped',
+    eyebrow: 'West Lane',
+    bakeStamp: 'Small Batch · Potent',
     description:
-      'Behind scalloped shutters hang rows of candied ginger roots, star-anise tinctures, and peppermint lozenges. Travelers stop at the glowing sill for a pocketful of spiced frost drops before crossing the pass.',
+      'Half spice cabinet, half winter cure-all. One candied ginger drop clears a frosty nose; two will make you smell like a mulling pot until Tuesday.',
     ingredients: [
-      'Crystallized ginger root',
-      'Whole star anise',
-      'Oil of alpine peppermint',
-      'Burnt-orange zest'
+      'Crystallized ginger & cracked star anise',
+      'Cold-pressed alpine peppermint lozenges',
+      'Candied bitter-orange peel jars'
     ],
     defaultActionLabel: 'Brew Spiced Elixir'
   },
 
   toyshop: {
     id: 'toyshop',
-    eyebrow: 'Workshop Row',
-    bakeStamp: 'Hand-Piped · Sugar Lacquered',
+    eyebrow: 'South Market Row',
+    bakeStamp: 'Hand-Trimmed · Toffee Gear',
     description:
-      'Clockwork marzipan soldiers and tin-whistle sleighs crowd the bow window of Master Holzkeks’s workshop. Every cog is carved from hardened toffee and polished with a brushstroke of vanilla bean syrup.',
+      'Every wind-up soldier in the bow window runs on butter-toffee gears and a bit of optimism. Keep them away from the hearth or the whole regiment turns into a puddle.',
     ingredients: [
-      'Roasted hazelnut marzipan',
-      'Salted butter toffee',
-      'Madagascar vanilla glaze',
-      'Ruby currant gumdrops'
+      'Almond marzipan figures, vanilla-brushed',
+      'Snap-hardened salted butter toffee cogs',
+      'Currants & ruby gumdrop trim'
     ],
-    defaultActionLabel: 'Wind the Showcase'
+    defaultActionLabel: 'Wind the Music Box'
   },
 
   pond: {
     id: 'pond',
     eyebrow: 'South Crossing',
-    bakeStamp: 'Poured Sugar · Mirror Set',
+    bakeStamp: 'Kettle-Poured · Mirror Set',
     description:
-      'Poured from a single kettle of crystal-clear mint hard candy, the pond reflects lanternlight like polished winter glass. A crisp waffle-biscuit footbridge arches across its frosted banks.',
+      'One wide skillet of clarified mint candy cooled flat in the snow. The waffle-biscuit bridge creaks under heavy boots, though the iced skaters below never seem to mind.',
     ingredients: [
-      'Clarified mint sugar-glass',
-      'Crisp butter wafer planks',
-      'Powdered snowdrift rim',
-      'Glazed pine-needle sprigs'
+      'Clarified mint hard-candy ice sheet',
+      'Crisp butter-wafer arch & pretzel rails',
+      'Powdered sugar snowbanks'
     ],
-    defaultActionLabel: 'Shimmer the Sugar Pond'
+    defaultActionLabel: 'Cue a Figure-Eight Spin'
   }
 };

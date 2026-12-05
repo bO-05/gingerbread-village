@@ -16,6 +16,10 @@ const FOLLOW_LOOK_AHEAD = 1.65;
 const FOLLOW_SWAY_X = 1.15;
 const FOLLOW_SWAY_Z = 0.85;
 
+const ZEN_DRIFT_SPEED = 0.065; // rad/s gentle hypnotic overview orbit
+const ZEN_IDLE_RESUME_DELAY = 4.0; // seconds after manual interaction before resuming
+const ZEN_RAMP_RATE = 1.6; // smooth angular speed ramp-in
+
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
@@ -54,6 +58,12 @@ export function createCameraDirector(
   let currentMode: AppMode = 'explore';
   let externalControlsEnabled = true;
 
+  // Zen mode gentle orbit drift state
+  let zenDriftEnabled = false;
+  let userDragging = false;
+  let idleSinceInteraction = ZEN_IDLE_RESUME_DELAY;
+  let driftBlend = 0;
+
   const transition: CameraTransition = {
     active: false,
     elapsed: 0,
@@ -68,6 +78,8 @@ export function createCameraDirector(
   const desiredPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
   const followLook = new THREE.Vector3().copy(HERO_TARGET);
+  const orbitOffset = new THREE.Vector3();
+  const upAxis = new THREE.Vector3(0, 1, 0);
   let followInitialized = false;
 
   const clampTarget = (): void => {
@@ -115,13 +127,34 @@ export function createCameraDirector(
     if (transition.active) {
       transition.active = false;
     }
+    userDragging = true;
+    idleSinceInteraction = 0;
+    driftBlend = 0;
+  };
+
+  const onControlEnd = (): void => {
+    userDragging = false;
+    idleSinceInteraction = 0;
+  };
+
+  const onWheelInteract = (): void => {
+    if (zenDriftEnabled) {
+      idleSinceInteraction = 0;
+      driftBlend = 0;
+    }
   };
 
   controls.addEventListener('start', onControlStart);
+  controls.addEventListener('end', onControlEnd);
+  domElement.addEventListener('wheel', onWheelInteract, { passive: true });
 
   const setMode = (mode: AppMode): void => {
     const previousMode = currentMode;
     currentMode = mode;
+
+    if (mode !== 'explore') {
+      driftBlend = 0;
+    }
 
     if (mode === 'game') {
       transition.active = false;
@@ -134,6 +167,26 @@ export function createCameraDirector(
     syncControlsEnabled();
     if (previousMode === 'game') {
       startTransition(HERO_POSITION, HERO_TARGET, TRANSITION_DURATION);
+    }
+  };
+
+  const setZenDrift = (enabled: boolean): void => {
+    const next = Boolean(enabled);
+    if (zenDriftEnabled === next) return;
+    zenDriftEnabled = next;
+
+    if (next) {
+      idleSinceInteraction = ZEN_IDLE_RESUME_DELAY;
+      driftBlend = 0;
+      // If currently zoomed in on a landmark, glide gently back to the full platter overview
+      if (currentMode === 'explore' && !userDragging) {
+        const targetDist = controls.target.distanceTo(HERO_TARGET);
+        if (targetDist > 2.0) {
+          startTransition(HERO_POSITION, HERO_TARGET, 1.05);
+        }
+      }
+    } else {
+      driftBlend = 0;
     }
   };
 
@@ -203,6 +256,28 @@ export function createCameraDirector(
       return;
     }
 
+    if (zenDriftEnabled && currentMode === 'explore') {
+      if (!userDragging) {
+        idleSinceInteraction += safeDt;
+        if (idleSinceInteraction >= ZEN_IDLE_RESUME_DELAY) {
+          const rampAlpha = 1 - Math.exp(-ZEN_RAMP_RATE * safeDt);
+          driftBlend += (1 - driftBlend) * rampAlpha;
+          const deltaAngle = ZEN_DRIFT_SPEED * driftBlend * safeDt;
+          if (deltaAngle > 1e-6) {
+            orbitOffset.copy(camera.position).sub(controls.target);
+            orbitOffset.applyAxisAngle(upAxis, deltaAngle);
+            camera.position.copy(controls.target).add(orbitOffset);
+          }
+        } else {
+          driftBlend = 0;
+        }
+      } else {
+        driftBlend = 0;
+      }
+    } else {
+      driftBlend = 0;
+    }
+
     controls.update();
     clampTarget();
   };
@@ -214,6 +289,8 @@ export function createCameraDirector(
 
   const dispose = (): void => {
     controls.removeEventListener('start', onControlStart);
+    controls.removeEventListener('end', onControlEnd);
+    domElement.removeEventListener('wheel', onWheelInteract);
     controls.dispose();
   };
 
@@ -222,6 +299,7 @@ export function createCameraDirector(
     focusLandmark,
     resetOverview,
     followTarget,
+    setZenDrift,
     update,
     setControlsEnabled,
     dispose

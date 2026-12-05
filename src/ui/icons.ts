@@ -134,7 +134,43 @@ export const ICONS = {
     svgIcon(
       `<path d="M4.5 12A7.5 7.5 0 1 1 6.8 17.4"/><path d="M4.5 6.8V12H9.7"/>`,
       size
-    )
+    ),
+
+  postcard: (size = 16): string =>
+    svgIcon(
+      `<rect x="3" y="5.2" width="18" height="13.6" rx="2"/><rect x="14.5" y="8" width="3.8" height="3.8" rx="0.6"/><path d="M6.2 14.8H11.8"/><path d="M6.2 11.4H10.2"/>`,
+      size
+    ),
+
+  zen: (size = 16): string =>
+    svgIcon(
+      `<path d="M18.6 14.2A6.8 6.8 0 0 1 9.8 5.4A6.8 6.8 0 1 0 18.6 14.2Z"/><path d="M16.5 4.2L17.2 6.3L19.3 7L17.2 7.7L16.5 9.8L15.8 7.7L13.7 7L15.8 6.3L16.5 4.2Z"/>`,
+      size
+    ),
+
+  link: (size = 14): string =>
+    svgIcon(
+      `<path d="M10.2 13.8L13.8 10.2"/><path d="M9.5 16.5L7.8 18.2A3.6 3.6 0 0 1 2.7 13.1L4.4 11.4A3.6 3.6 0 0 1 9.2 11.1"/><path d="M14.5 7.5L16.2 5.8A3.6 3.6 0 0 1 21.3 10.9L19.6 12.6A3.6 3.6 0 0 1 14.8 12.9"/>`,
+      size
+    ),
+
+  download: (size = 14): string =>
+    svgIcon(
+      `<path d="M12 4.5V15"/><path d="M8 11.2L12 15.2L16 11.2"/><path d="M4.5 16.5V18.2A1.8 1.8 0 0 0 6.3 20H17.7A1.8 1.8 0 0 0 19.5 18.2V16.5"/>`,
+      size
+    ),
+
+  trophy: (size = 13): string =>
+    svgIcon(
+      `<path d="M7.5 4.5H16.5V9.8A4.5 4.5 0 0 1 7.5 9.8V4.5Z"/><path d="M7.5 6.5H4.5V8A3 3 0 0 0 7.5 11"/><path d="M16.5 6.5H19.5V8A3 3 0 0 1 16.5 11"/><path d="M12 14.3V18.5"/><path d="M8.5 19.5H15.5"/>`,
+      size
+    ),
+
+  play: (size = 12): string =>
+    svgIcon(`<polygon points="7 5.2 18.5 12 7 18.8 7 5.2" fill="currentColor" fill-opacity="0.18"/>`, size),
+
+  pause: (size = 12): string =>
+    svgIcon(`<rect x="6.5" y="5.5" width="3.8" height="13" rx="0.9"/><rect x="13.7" y="5.5" width="3.8" height="13" rx="0.9"/>`, size)
 };
 
 export function decorPropIcon(kind: DecorKind): string {

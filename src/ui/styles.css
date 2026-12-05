@@ -717,6 +717,371 @@
   color: var(--gv-cocoa-muted);
 }
 
+.gv-dock-utility.is-active {
+  background: var(--gv-parchment-top);
+  border-color: var(--gv-cinnamon);
+  color: var(--gv-cinnamon);
+  box-shadow: 0 2px 6px rgba(181, 74, 36, 0.16);
+}
+
+.gv-dock-btn.has-challenge {
+  position: relative;
+}
+
+.gv-dock-btn.has-challenge::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gv-caramel);
+  box-shadow: 0 0 0 1.5px var(--gv-parchment-top);
+}
+
+/* =========================================================
+   Floating Postcard & Share Popover
+   ========================================================= */
+.gv-share-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: 312px;
+  max-width: calc(100vw - 24px);
+  border-radius: 16px;
+  padding: 15px 16px 14px;
+  z-index: 25;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(8px) scale(0.98);
+  transform-origin: bottom right;
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 180ms ease;
+}
+
+.gv-share-popover::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 11px;
+  border: 1px dashed var(--gv-piped);
+  pointer-events: none;
+}
+
+.gv-share-popover.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.gv-share-popover:not(.is-open) * {
+  pointer-events: none;
+}
+
+.gv-share-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.gv-share-title-wrap {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.gv-share-title {
+  font-family: var(--gv-font-display);
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--gv-ink);
+}
+
+.gv-share-kicker {
+  margin-top: 2px;
+  font-family: var(--gv-font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gv-cinnamon);
+}
+
+.gv-share-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gv-cocoa);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.gv-share-close:hover {
+  background: var(--gv-parchment-deep);
+  border-color: var(--gv-border);
+  color: var(--gv-ink);
+}
+
+.gv-share-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.gv-share-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gv-share-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gv-cocoa);
+}
+
+.gv-share-counter {
+  font-family: var(--gv-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--gv-cocoa-muted);
+}
+
+.gv-plaque-input,
+.gv-challenge-name-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--gv-border-strong);
+  background: #fffdf8;
+  color: var(--gv-ink);
+  font-family: var(--gv-font-body);
+  font-size: 12.8px;
+  font-weight: 500;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.gv-plaque-input::placeholder,
+.gv-challenge-name-input::placeholder {
+  color: var(--gv-cocoa-muted);
+  opacity: 0.78;
+}
+
+.gv-plaque-input:focus,
+.gv-challenge-name-input:focus {
+  outline: none;
+  border-color: var(--gv-cinnamon);
+  box-shadow: 0 0 0 2.5px var(--gv-cinnamon-soft);
+}
+
+.gv-share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.gv-share-btn {
+  width: 100%;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-family: var(--gv-font-body);
+  font-size: 12.8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.gv-share-btn:active {
+  transform: translateY(1px);
+}
+
+.gv-share-btn.is-primary {
+  border: 1px solid var(--gv-cinnamon-dark);
+  background: var(--gv-cinnamon);
+  color: #fffaf2;
+  box-shadow: 0 3px 9px rgba(147, 57, 25, 0.22);
+}
+
+.gv-share-btn.is-primary:hover {
+  background: var(--gv-cinnamon-dark);
+}
+
+.gv-share-btn.is-secondary {
+  border: 1px solid var(--gv-border-strong);
+  background: var(--gv-parchment-top);
+  color: var(--gv-ink);
+}
+
+.gv-share-btn.is-secondary:hover {
+  border-color: var(--gv-pine);
+  color: var(--gv-pine);
+  background: #fffdf8;
+}
+
+.gv-share-footnote {
+  margin: 9px 0 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--gv-cocoa-muted);
+}
+
+/* =========================================================
+   Cozy Zen / Focus Desk Mode
+   ========================================================= */
+.gv-ui.is-zen .gv-crest-stack,
+.gv-ui.is-zen .gv-bottom-stack,
+.gv-ui.is-zen .gv-bakers-card,
+.gv-ui.is-zen .gv-hover-pill {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.gv-ui.is-zen .gv-crest-stack *,
+.gv-ui.is-zen .gv-bottom-stack *,
+.gv-ui.is-zen .gv-bakers-card * {
+  pointer-events: none !important;
+}
+
+.gv-zen-pill {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  background: rgba(250, 243, 232, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(203, 177, 144, 0.72);
+  box-shadow: var(--gv-shadow-float);
+  color: var(--gv-ink);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(10px);
+  transition:
+    opacity 280ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 280ms ease;
+}
+
+.gv-zen-pill.is-visible {
+  opacity: 0.35;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.gv-zen-pill.is-visible:hover,
+.gv-zen-pill.is-visible:focus-within {
+  opacity: 0.95;
+}
+
+.gv-zen-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gv-zen-clock {
+  font-family: var(--gv-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--gv-ink);
+  min-width: 44px;
+}
+
+.gv-zen-clock.is-running {
+  color: var(--gv-pine);
+}
+
+.gv-zen-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--gv-border);
+  background: rgba(255, 251, 243, 0.85);
+  color: var(--gv-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gv-zen-icon-btn:hover:not(:disabled) {
+  background: #fffdf8;
+  border-color: var(--gv-cinnamon);
+  color: var(--gv-cinnamon);
+}
+
+.gv-zen-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.gv-zen-icon-btn.is-muted {
+  color: var(--gv-cocoa-muted);
+}
+
+.gv-zen-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--gv-border-strong);
+}
+
+.gv-zen-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--gv-border-strong);
+  background: var(--gv-parchment-top);
+  color: var(--gv-ink);
+  font-family: var(--gv-font-body);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gv-zen-exit:hover {
+  border-color: var(--gv-cinnamon);
+  color: var(--gv-cinnamon);
+  background: #fffdf8;
+}
+
 /* =========================================================
    Game Mode — Top Delivery Bar & Hint Pill
    ========================================================= */
@@ -815,6 +1180,33 @@
 }
 
 .gv-game-combo.is-hidden {
+  display: none;
+}
+
+.gv-game-challenge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gv-caramel-soft);
+  border: 1px solid rgba(201, 131, 36, 0.52);
+  color: #8a520c;
+  font-family: var(--gv-font-body);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.gv-game-challenge.is-beaten {
+  background: var(--gv-pine-soft);
+  border-color: rgba(42, 82, 52, 0.45);
+  color: var(--gv-pine);
+}
+
+.gv-game-challenge.is-hidden {
   display: none;
 }
 
@@ -1082,6 +1474,28 @@
   display: none;
 }
 
+.gv-receipt-challenge-note {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--gv-caramel-soft);
+  border: 1px solid rgba(201, 131, 36, 0.42);
+  color: #8a520c;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.gv-receipt-challenge-note.is-beaten {
+  background: var(--gv-pine-soft);
+  border-color: rgba(42, 82, 52, 0.42);
+  color: var(--gv-pine);
+}
+
+.gv-receipt-challenge-note.is-hidden {
+  display: none;
+}
+
 .gv-receipt-rule {
   height: 1px;
   margin: 14px 0;
@@ -1137,11 +1551,49 @@
   color: var(--gv-cinnamon);
 }
 
+.gv-receipt-challenge {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.gv-challenge-name-input {
+  height: 33px;
+  font-size: 12.2px;
+}
+
+.gv-receipt-challenge-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px dashed var(--gv-border-strong);
+  background: rgba(255, 251, 243, 0.72);
+  color: var(--gv-cocoa);
+  font-family: var(--gv-font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.gv-receipt-challenge-btn:hover {
+  border-style: solid;
+  border-color: var(--gv-caramel);
+  color: #8a520c;
+  background: #fffdf8;
+}
+
 .gv-receipt-actions {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 
 .gv-receipt-primary {
@@ -1229,5 +1681,21 @@
   .gv-prop-btn {
     min-width: 66px;
     padding: 6px 7px;
+  }
+
+  .gv-share-popover {
+    right: auto;
+    left: 50%;
+    transform: translate(-50%, 8px) scale(0.98);
+    transform-origin: bottom center;
+  }
+
+  .gv-share-popover.is-open {
+    transform: translate(-50%, 0) scale(1);
+  }
+
+  .gv-zen-pill {
+    right: 12px;
+    bottom: 12px;
   }
 }

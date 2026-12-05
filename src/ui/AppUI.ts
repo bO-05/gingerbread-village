@@ -28,6 +28,9 @@ const DECOR_ITEMS: Array<{ kind: DecorKind; label: string }> = [
   { kind: 'lantern', label: 'Lantern' }
 ];
 
+const PLAQUE_MAX_LEN = 32;
+const FOCUS_DURATION_SECONDS = 25 * 60;
+
 function formatTimer(seconds: number): string {
   const total = Math.max(0, Math.ceil(seconds));
   if (total <= 60) {
@@ -38,14 +41,53 @@ function formatTimer(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatFocusTimer(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function playGentleFocusChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99]; // Warm C5-E5-G5 soft chime
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.16 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 1.35);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.16);
+      osc.stop(now + idx * 0.16 + 1.4);
+    });
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 2200);
+  } catch {
+    // Ignore audio errors in headless or autoplay-blocked browsers
+  }
+}
+
 function resolveScreenPoint(
   pos: { x: number; y: number; inFront: boolean },
   vw: number,
   vh: number
 ): { px: number; py: number } {
-  // Support both normalized 0..1 screen coordinates and viewport pixel coordinates.
-  // When values lie within a reasonable normalized span around [0, 1], scale to pixels;
-  // otherwise treat as already in viewport pixels.
   const looksNormalized =
     Math.abs(pos.x) <= 15 && Math.abs(pos.y) <= 15 && (vw > 100 || vh > 100);
   const px = looksNormalized ? pos.x * vw : pos.x;
@@ -62,6 +104,7 @@ export function mountVillageUI(
   const container = document.createElement('div');
   container.className = 'gv-ui';
   container.dataset.mode = 'explore';
+  container.dataset.zen = 'false';
   root.appendChild(container);
 
   // Local UI state
@@ -73,6 +116,19 @@ export function mountVillageUI(
   let currentDecorCount = 0;
   let activeLandmark: LandmarkInfo | null = null;
   let toastTimer: number | null = null;
+
+  // Wave 2 state
+  let isShareOpen = false;
+  let isZenMode = false;
+  let bannerChallengeScore: number | null = null;
+  let bannerChallengerName: string | null = null;
+  let lastFinishedScore = 0;
+
+  // Zen 25-minute focus timer state
+  let focusRemainingSec = FOCUS_DURATION_SECONDS;
+  let focusRunning = false;
+  let focusEndAtMs = 0;
+  let focusInterval: number | null = null;
 
   /* -----------------------------------------------------------------------
      1. Top-Left Village Crest + Overview Return Button
@@ -167,17 +223,91 @@ export function mountVillageUI(
     callbacks.onLandmarkAction(activeLandmark.id);
   });
 
-  window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && currentMode === 'explore' && activeLandmark !== null) {
-      callbacks.onCloseLandmark();
-    }
-  });
-
   /* -----------------------------------------------------------------------
-     5. Bottom Stack: Pastry Tray (Decorate) + Baker's Dock
+     5. Bottom Stack: Postcard Popover + Pastry Tray (Decorate) + Baker's Dock
      ----------------------------------------------------------------------- */
   const bottomStack = document.createElement('div');
   bottomStack.className = 'gv-bottom-stack';
+
+  // Floating Postcard & Share Popover
+  const sharePopover = document.createElement('div');
+  sharePopover.className = 'gv-share-popover gv-parchment';
+  sharePopover.setAttribute('role', 'dialog');
+  sharePopover.setAttribute('aria-label', 'Share village and export holiday postcard');
+  sharePopover.innerHTML = `
+    <div class="gv-share-head">
+      <div class="gv-share-title-wrap">
+        <span class="gv-share-title">Postcard &amp; Share</span>
+        <span class="gv-share-kicker">Guildmas · Dec 2026</span>
+      </div>
+      <button type="button" class="gv-share-close" aria-label="Close share popover">
+        ${ICONS.close(14)}
+      </button>
+    </div>
+    <div class="gv-share-field">
+      <div class="gv-share-label-row">
+        <label class="gv-share-label" for="gv-plaque-input">Platter Plaque Engraving</label>
+        <span class="gv-share-counter">0/${PLAQUE_MAX_LEN}</span>
+      </div>
+      <input
+        id="gv-plaque-input"
+        class="gv-plaque-input"
+        type="text"
+        maxlength="${PLAQUE_MAX_LEN}"
+        placeholder="ALPENGLOW VILLAGE · 2026"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+    <div class="gv-share-actions">
+      <button type="button" class="gv-share-btn is-primary" data-share-action="copy-link">
+        ${ICONS.link(14)}
+        <span>Copy Village Link</span>
+      </button>
+      <button type="button" class="gv-share-btn is-secondary" data-share-action="download-postcard">
+        ${ICONS.download(14)}
+        <span>Save Postcard PNG</span>
+      </button>
+    </div>
+    <p class="gv-share-footnote">Shares mood, snowfall, plaque &amp; placed treats</p>
+  `;
+  bottomStack.appendChild(sharePopover);
+
+  const shareCloseBtn = sharePopover.querySelector('.gv-share-close') as HTMLButtonElement;
+  const plaqueInput = sharePopover.querySelector('#gv-plaque-input') as HTMLInputElement;
+  const plaqueCounter = sharePopover.querySelector('.gv-share-counter') as HTMLSpanElement;
+  const copyLinkBtn = sharePopover.querySelector('[data-share-action="copy-link"]') as HTMLButtonElement;
+  const downloadPostcardBtn = sharePopover.querySelector('[data-share-action="download-postcard"]') as HTMLButtonElement;
+
+  const updatePlaqueCounter = (): void => {
+    plaqueCounter.textContent = `${plaqueInput.value.length}/${PLAQUE_MAX_LEN}`;
+  };
+
+  plaqueInput.addEventListener('input', () => {
+    if (plaqueInput.value.length > PLAQUE_MAX_LEN) {
+      plaqueInput.value = plaqueInput.value.slice(0, PLAQUE_MAX_LEN);
+    }
+    updatePlaqueCounter();
+    callbacks.onPlaqueChange?.(plaqueInput.value);
+  });
+
+  plaqueInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      plaqueInput.blur();
+      setShareOpen(false);
+      return;
+    }
+    event.stopPropagation();
+  });
+
+  copyLinkBtn.addEventListener('click', () => {
+    callbacks.onCopyShareLink?.();
+  });
+
+  downloadPostcardBtn.addEventListener('click', () => {
+    callbacks.onDownloadPostcard?.();
+  });
 
   // Pastry Tray
   const pastryTray = document.createElement('div');
@@ -286,6 +416,13 @@ export function mountVillageUI(
     <button type="button" class="gv-dock-utility is-icon-only" data-action="mute" aria-label="Toggle sound" aria-pressed="false" title="Toggle sound">
       ${ICONS.soundOn(16)}
     </button>
+    <span class="gv-dock-divider" aria-hidden="true"></span>
+    <button type="button" class="gv-dock-utility is-icon-only" data-action="share" aria-label="Share village or save postcard" aria-expanded="false" aria-haspopup="dialog" title="Share & Postcard">
+      ${ICONS.postcard(16)}
+    </button>
+    <button type="button" class="gv-dock-utility is-icon-only" data-action="zen" aria-label="Enter Zen Desk Mode" aria-pressed="false" title="Zen Desk Mode">
+      ${ICONS.zen(16)}
+    </button>
   `;
   bottomStack.appendChild(dock);
   container.appendChild(bottomStack);
@@ -293,18 +430,52 @@ export function mountVillageUI(
   const modeButtons = Array.from(
     dock.querySelectorAll<HTMLButtonElement>('[data-mode]')
   );
+  const gameModeBtn = dock.querySelector('[data-mode="game"]') as HTMLButtonElement;
   const moodButtons = Array.from(
     dock.querySelectorAll<HTMLButtonElement>('[data-mood]')
   );
   const snowBtn = dock.querySelector('[data-action="snow"]') as HTMLButtonElement;
   const snowLabel = dock.querySelector('.gv-snow-label') as HTMLSpanElement;
   const muteBtn = dock.querySelector('[data-action="mute"]') as HTMLButtonElement;
+  const shareBtn = dock.querySelector('[data-action="share"]') as HTMLButtonElement;
+  const zenBtn = dock.querySelector('[data-action="zen"]') as HTMLButtonElement;
+
+  const setShareOpen = (open: boolean): void => {
+    isShareOpen = open;
+    sharePopover.classList.toggle('is-open', open);
+    shareBtn.classList.toggle('is-active', open);
+    shareBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+
+  shareCloseBtn.addEventListener('click', () => {
+    setShareOpen(false);
+  });
+
+  shareBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setShareOpen(!isShareOpen);
+  });
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!isShareOpen) return;
+    const target = event.target as Node | null;
+    if (!target) return;
+    if (!sharePopover.contains(target) && !shareBtn.contains(target)) {
+      setShareOpen(false);
+    }
+  });
+
+  zenBtn.addEventListener('click', () => {
+    setZenMode(true);
+    callbacks.onZenChange?.(true);
+  });
 
   for (const btn of modeButtons) {
     btn.addEventListener('click', () => {
       const nextMode = btn.dataset.mode as AppMode | undefined;
       if (!nextMode) return;
       if (nextMode !== currentMode) {
+        setShareOpen(false);
         setMode(nextMode);
         callbacks.onModeChange(nextMode);
       }
@@ -332,7 +503,123 @@ export function mountVillageUI(
   });
 
   /* -----------------------------------------------------------------------
-     6. Game Mode HUD: Top Delivery Bar, Control Hint, Off-Screen Beacon, Receipt
+     6. Cozy Zen Desk Mode Pill (Bottom-Right)
+     ----------------------------------------------------------------------- */
+  const zenPill = document.createElement('div');
+  zenPill.className = 'gv-zen-pill';
+  zenPill.setAttribute('role', 'region');
+  zenPill.setAttribute('aria-label', 'Zen desk mode controls');
+  zenPill.innerHTML = `
+    <div class="gv-zen-timer" aria-label="25-minute focus timer">
+      <span class="gv-zen-clock">${formatFocusTimer(FOCUS_DURATION_SECONDS)}</span>
+      <button type="button" class="gv-zen-icon-btn" data-zen-action="timer-toggle" aria-label="Start focus timer" title="Start 25-min timer">
+        ${ICONS.play(12)}
+      </button>
+      <button type="button" class="gv-zen-icon-btn" data-zen-action="timer-reset" aria-label="Reset focus timer" title="Reset timer" disabled>
+        ${ICONS.replay(12)}
+      </button>
+    </div>
+    <span class="gv-zen-divider" aria-hidden="true"></span>
+    <button type="button" class="gv-zen-icon-btn" data-zen-action="mute" aria-label="Toggle sound" aria-pressed="false" title="Toggle sound">
+      ${ICONS.soundOn(14)}
+    </button>
+    <button type="button" class="gv-zen-exit" data-zen-action="exit" aria-label="Exit Zen mode" title="Exit Zen (Esc)">
+      ${ICONS.exit(13)}
+      <span>Exit Zen</span>
+    </button>
+  `;
+  container.appendChild(zenPill);
+
+  const zenClockEl = zenPill.querySelector('.gv-zen-clock') as HTMLSpanElement;
+  const zenTimerToggleBtn = zenPill.querySelector('[data-zen-action="timer-toggle"]') as HTMLButtonElement;
+  const zenTimerResetBtn = zenPill.querySelector('[data-zen-action="timer-reset"]') as HTMLButtonElement;
+  const zenMuteBtn = zenPill.querySelector('[data-zen-action="mute"]') as HTMLButtonElement;
+  const zenExitBtn = zenPill.querySelector('[data-zen-action="exit"]') as HTMLButtonElement;
+
+  const stopFocusInterval = (): void => {
+    if (focusInterval !== null) {
+      window.clearInterval(focusInterval);
+      focusInterval = null;
+    }
+  };
+
+  const renderFocusTimer = (): void => {
+    zenClockEl.textContent = formatFocusTimer(focusRemainingSec);
+    zenClockEl.classList.toggle('is-running', focusRunning);
+    zenTimerToggleBtn.innerHTML = focusRunning ? ICONS.pause(12) : ICONS.play(12);
+    zenTimerToggleBtn.setAttribute(
+      'aria-label',
+      focusRunning ? 'Pause focus timer' : 'Start focus timer'
+    );
+    zenTimerToggleBtn.title = focusRunning ? 'Pause timer' : 'Start 25-min timer';
+    zenTimerResetBtn.disabled = !focusRunning && focusRemainingSec >= FOCUS_DURATION_SECONDS;
+  };
+
+  const pauseFocusTimer = (): void => {
+    if (!focusRunning) return;
+    focusRemainingSec = Math.max(0, (focusEndAtMs - Date.now()) / 1000);
+    focusRunning = false;
+    stopFocusInterval();
+    renderFocusTimer();
+  };
+
+  const startFocusTimer = (): void => {
+    if (focusRunning) return;
+    if (focusRemainingSec <= 0.5) {
+      focusRemainingSec = FOCUS_DURATION_SECONDS;
+    }
+    focusRunning = true;
+    focusEndAtMs = Date.now() + focusRemainingSec * 1000;
+    stopFocusInterval();
+    focusInterval = window.setInterval(() => {
+      const remaining = (focusEndAtMs - Date.now()) / 1000;
+      if (remaining <= 0) {
+        focusRemainingSec = 0;
+        focusRunning = false;
+        stopFocusInterval();
+        renderFocusTimer();
+        showToast('25-minute focus session complete. Time for cocoa!');
+        if (!currentMuted) {
+          playGentleFocusChime();
+        }
+        return;
+      }
+      focusRemainingSec = remaining;
+      zenClockEl.textContent = formatFocusTimer(focusRemainingSec);
+    }, 250);
+    renderFocusTimer();
+  };
+
+  const resetFocusTimer = (): void => {
+    focusRunning = false;
+    stopFocusInterval();
+    focusRemainingSec = FOCUS_DURATION_SECONDS;
+    renderFocusTimer();
+  };
+
+  zenTimerToggleBtn.addEventListener('click', () => {
+    if (focusRunning) {
+      pauseFocusTimer();
+    } else {
+      startFocusTimer();
+    }
+  });
+
+  zenTimerResetBtn.addEventListener('click', () => {
+    resetFocusTimer();
+  });
+
+  zenMuteBtn.addEventListener('click', () => {
+    callbacks.onMuteToggle();
+  });
+
+  zenExitBtn.addEventListener('click', () => {
+    setZenMode(false);
+    callbacks.onZenChange?.(false);
+  });
+
+  /* -----------------------------------------------------------------------
+     7. Game Mode HUD: Top Delivery Bar, Control Hint, Off-Screen Beacon, Receipt
      ----------------------------------------------------------------------- */
   const gameBar = document.createElement('div');
   gameBar.className = 'gv-game-bar gv-parchment';
@@ -351,6 +638,10 @@ export function mountVillageUI(
       <span class="gv-game-mono gv-deliveries-val">0</span>
     </div>
     <span class="gv-game-combo is-hidden">x2</span>
+    <span class="gv-game-challenge is-hidden">
+      ${ICONS.trophy(13)}
+      <span class="gv-challenge-text">Beat 0</span>
+    </span>
     <span class="gv-game-boost is-hidden">
       ${ICONS.peppermint(14)}
       <span>Boost</span>
@@ -372,6 +663,8 @@ export function mountVillageUI(
   const gameScoreVal = gameBar.querySelector('.gv-score-val') as HTMLSpanElement;
   const gameDeliveriesVal = gameBar.querySelector('.gv-deliveries-val') as HTMLSpanElement;
   const gameComboEl = gameBar.querySelector('.gv-game-combo') as HTMLSpanElement;
+  const gameChallengeEl = gameBar.querySelector('.gv-game-challenge') as HTMLSpanElement;
+  const gameChallengeText = gameBar.querySelector('.gv-challenge-text') as HTMLSpanElement;
   const gameBoostEl = gameBar.querySelector('.gv-game-boost') as HTMLSpanElement;
   const gameBoostVal = gameBar.querySelector('.gv-boost-val') as HTMLSpanElement;
   const gameDestName = gameBar.querySelector('.gv-game-dest-name') as HTMLSpanElement;
@@ -410,6 +703,7 @@ export function mountVillageUI(
           <h2 id="gv-receipt-heading" class="gv-receipt-title">Baker’s Receipt</h2>
           <p class="gv-receipt-sub">Freshly delivered across the village square</p>
           <span class="gv-receipt-stamp is-hidden">NEW RECORD</span>
+          <span class="gv-receipt-challenge-note is-hidden"></span>
         </div>
         <div class="gv-receipt-rule"></div>
         <div class="gv-receipt-rows">
@@ -435,6 +729,21 @@ export function mountVillageUI(
           </div>
         </div>
         <div class="gv-receipt-rule"></div>
+        <div class="gv-receipt-challenge">
+          <input
+            type="text"
+            class="gv-challenge-name-input"
+            maxlength="24"
+            placeholder="Your name (optional)"
+            aria-label="Your name for friend challenge link"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="button" class="gv-receipt-challenge-btn" data-action="challenge">
+            ${ICONS.link(14)}
+            <span>Challenge a Friend</span>
+          </button>
+        </div>
         <div class="gv-receipt-actions">
           <button type="button" class="gv-receipt-primary" data-action="replay">
             ${ICONS.replay(15)}
@@ -450,12 +759,24 @@ export function mountVillageUI(
   container.appendChild(receiptBackdrop);
 
   const recStamp = receiptBackdrop.querySelector('.gv-receipt-stamp') as HTMLSpanElement;
+  const recChallengeNote = receiptBackdrop.querySelector('.gv-receipt-challenge-note') as HTMLSpanElement;
   const recScore = receiptBackdrop.querySelector('.gv-rec-score') as HTMLSpanElement;
   const recDeliveries = receiptBackdrop.querySelector('.gv-rec-deliveries') as HTMLSpanElement;
   const recCombo = receiptBackdrop.querySelector('.gv-rec-combo') as HTMLSpanElement;
   const recBest = receiptBackdrop.querySelector('.gv-rec-best') as HTMLSpanElement;
+  const recChallengeNameInput = receiptBackdrop.querySelector('.gv-challenge-name-input') as HTMLInputElement;
+  const recChallengeBtn = receiptBackdrop.querySelector('[data-action="challenge"]') as HTMLButtonElement;
   const recReplayBtn = receiptBackdrop.querySelector('[data-action="replay"]') as HTMLButtonElement;
   const recBackBtn = receiptBackdrop.querySelector('[data-action="back"]') as HTMLButtonElement;
+
+  recChallengeNameInput.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+  });
+
+  recChallengeBtn.addEventListener('click', () => {
+    const fromName = recChallengeNameInput.value.trim() || 'A Friend';
+    callbacks.onCopyChallengeLink?.(lastFinishedScore, fromName);
+  });
 
   recReplayBtn.addEventListener('click', () => {
     callbacks.onStartGame();
@@ -466,10 +787,50 @@ export function mountVillageUI(
   });
 
   /* -----------------------------------------------------------------------
+     Global Keyboard Shortcuts
+     ----------------------------------------------------------------------- */
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (isZenMode) {
+      setZenMode(false);
+      callbacks.onZenChange?.(false);
+      return;
+    }
+    if (isShareOpen) {
+      setShareOpen(false);
+      return;
+    }
+    if (currentMode === 'explore' && activeLandmark !== null) {
+      callbacks.onCloseLandmark();
+    }
+  });
+
+  /* -----------------------------------------------------------------------
      Controller Helpers & Public Methods
      ----------------------------------------------------------------------- */
+  const syncChallengeChip = (
+    targetScore: number | null,
+    challenger: string | null,
+    beaten: boolean
+  ): void => {
+    if (targetScore !== null && targetScore > 0) {
+      gameChallengeEl.classList.remove('is-hidden');
+      gameChallengeEl.classList.toggle('is-beaten', beaten);
+      gameChallengeText.textContent = beaten
+        ? 'Record Beaten!'
+        : `Beat ${targetScore.toLocaleString()}`;
+      const fromLabel = challenger && challenger.trim() ? challenger.trim() : 'a friend';
+      gameChallengeEl.title = beaten
+        ? `You topped ${fromLabel}'s ${targetScore.toLocaleString()}!`
+        : `Challenge from ${fromLabel}: Beat ${targetScore.toLocaleString()}`;
+    } else {
+      gameChallengeEl.classList.add('is-hidden');
+      gameChallengeEl.classList.remove('is-beaten');
+    }
+  };
+
   const syncLandmarkCardVisibility = (): void => {
-    const visible = currentMode === 'explore' && activeLandmark !== null;
+    const visible = !isZenMode && currentMode === 'explore' && activeLandmark !== null;
     bakersCard.classList.toggle('is-open', visible);
     bakersCard.classList.toggle('is-closed', !visible);
     overviewBtn.classList.toggle('is-hidden', !visible);
@@ -486,6 +847,13 @@ export function mountVillageUI(
     }
 
     const isGame = mode === 'game';
+    if (isGame) {
+      setShareOpen(false);
+      if (isZenMode) {
+        setZenMode(false);
+      }
+    }
+
     crestStack.classList.toggle('is-hidden', isGame);
     bottomStack.classList.toggle('is-hidden', isGame);
     pastryTray.classList.toggle('is-hidden', mode !== 'decorate');
@@ -528,6 +896,12 @@ export function mountVillageUI(
     muteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
     muteBtn.title = muted ? 'Sound muted (click to unmute)' : 'Sound on (click to mute)';
     muteBtn.innerHTML = muted ? ICONS.soundOff(16) : ICONS.soundOn(16);
+
+    zenMuteBtn.classList.toggle('is-muted', muted);
+    zenMuteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    zenMuteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+    zenMuteBtn.title = muted ? 'Unmute sound' : 'Mute sound';
+    zenMuteBtn.innerHTML = muted ? ICONS.soundOff(14) : ICONS.soundOn(14);
   };
 
   const setDecorCount = (count: number): void => {
@@ -536,6 +910,54 @@ export function mountVillageUI(
     const empty = currentDecorCount === 0;
     trayUndoBtn.disabled = empty;
     trayClearBtn.disabled = empty;
+  };
+
+  const setPlaqueText = (text: string): void => {
+    const safe = typeof text === 'string' ? text.slice(0, PLAQUE_MAX_LEN) : '';
+    if (plaqueInput.value !== safe) {
+      plaqueInput.value = safe;
+    }
+    updatePlaqueCounter();
+  };
+
+  const setZenMode = (zen: boolean): void => {
+    const next = Boolean(zen);
+    isZenMode = next;
+    container.dataset.zen = next ? 'true' : 'false';
+    container.classList.toggle('is-zen', next);
+    zenBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    zenPill.classList.toggle('is-visible', next);
+
+    if (next) {
+      setShareOpen(false);
+      hoverPill.classList.remove('is-visible');
+    } else {
+      pauseFocusTimer();
+    }
+
+    syncLandmarkCardVisibility();
+  };
+
+  const setChallengeBanner = (
+    score: number | null,
+    challenger?: string | null
+  ): void => {
+    if (typeof score === 'number' && Number.isFinite(score) && score > 0) {
+      bannerChallengeScore = Math.floor(score);
+      bannerChallengerName =
+        typeof challenger === 'string' && challenger.trim().length > 0
+          ? challenger.trim()
+          : 'A Friend';
+      gameModeBtn.classList.add('has-challenge');
+      gameModeBtn.title = `Challenge from ${bannerChallengerName}: Beat ${bannerChallengeScore.toLocaleString()}`;
+    } else {
+      bannerChallengeScore = null;
+      bannerChallengerName = null;
+      gameModeBtn.classList.remove('has-challenge');
+      gameModeBtn.removeAttribute('title');
+    }
+
+    syncChallengeChip(bannerChallengeScore, bannerChallengerName, false);
   };
 
   const showLandmark = (landmark: LandmarkInfo | null): void => {
@@ -563,7 +985,7 @@ export function mountVillageUI(
   };
 
   const setHoverLabel = (label: string | null, x?: number, y?: number): void => {
-    if (!label || currentMode !== 'explore') {
+    if (!label || currentMode !== 'explore' || isZenMode) {
       hoverPill.classList.remove('is-visible');
       return;
     }
@@ -610,6 +1032,19 @@ export function mountVillageUI(
     } else {
       gameComboEl.classList.add('is-hidden');
     }
+
+    const activeChallengeScore =
+      typeof snapshot.challengeScore === 'number' && snapshot.challengeScore > 0
+        ? snapshot.challengeScore
+        : bannerChallengeScore;
+    const activeChallenger =
+      (typeof snapshot.challengerName === 'string' && snapshot.challengerName.trim()) ||
+      bannerChallengerName;
+    const challengeBeaten = Boolean(
+      snapshot.challengeBeaten ||
+        (activeChallengeScore !== null && snapshot.score > activeChallengeScore)
+    );
+    syncChallengeChip(activeChallengeScore, activeChallenger, challengeBeaten);
 
     if (snapshot.boostRemaining > 0.05) {
       gameBoostVal.textContent = `${snapshot.boostRemaining.toFixed(1)}s`;
@@ -669,11 +1104,25 @@ export function mountVillageUI(
 
     // Baker's Receipt modal
     if (isFinished) {
+      lastFinishedScore = snapshot.score;
       recScore.textContent = snapshot.score.toLocaleString();
       recDeliveries.textContent = String(snapshot.deliveries);
       recCombo.textContent = `x${Math.max(1, snapshot.maxCombo)}`;
       recBest.textContent = snapshot.highScore.toLocaleString();
       recStamp.classList.toggle('is-hidden', !snapshot.isNewHighScore);
+
+      if (activeChallengeScore !== null && activeChallengeScore > 0) {
+        recChallengeNote.classList.remove('is-hidden');
+        recChallengeNote.classList.toggle('is-beaten', challengeBeaten);
+        const fromPrefix = activeChallenger ? `${activeChallenger}'s ` : '';
+        recChallengeNote.textContent = challengeBeaten
+          ? `Record Beaten! (${fromPrefix}${activeChallengeScore.toLocaleString()})`
+          : `Challenge Target: ${fromPrefix}${activeChallengeScore.toLocaleString()}`;
+      } else {
+        recChallengeNote.classList.add('is-hidden');
+        recChallengeNote.classList.remove('is-beaten');
+      }
+
       receiptBackdrop.classList.add('is-open');
     } else {
       receiptBackdrop.classList.remove('is-open');
@@ -700,6 +1149,8 @@ export function mountVillageUI(
   setSnow(currentSnow);
   setMuted(currentMuted);
   setDecorCount(currentDecorCount);
+  updatePlaqueCounter();
+  renderFocusTimer();
 
   return {
     setMode,
@@ -710,6 +1161,9 @@ export function mountVillageUI(
     showLandmark,
     setHoverLabel,
     updateGame,
-    showToast
+    showToast,
+    setPlaqueText,
+    setZenMode,
+    setChallengeBanner
   };
 }
