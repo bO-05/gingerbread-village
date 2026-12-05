@@ -21,6 +21,23 @@ export type LandmarkId =
   | 'toyshop'
   | 'pond';
 
+export interface SerializedDecorItem {
+  kind: DecorKind;
+  x: number;
+  z: number;
+}
+
+export interface ShareableVillageState {
+  mood: VillageMood;
+  snow: SnowIntensity;
+  plaque: string;
+  decorations: SerializedDecorItem[];
+  challenge?: {
+    score: number;
+    from: string;
+  };
+}
+
 export interface ObstacleCircle {
   id: string;
   x: number;
@@ -83,6 +100,8 @@ export interface EnvironmentBundle {
   undoDecoration: () => boolean;
   clearDecorations: () => void;
   getDecorationCount: () => number;
+  exportDecorations?: () => SerializedDecorItem[];
+  setPlaqueText?: (text: string) => void;
   spawnSparkleBurst: (worldPoint: THREE.Vector3, colorHex?: number, count?: number) => void;
   update: (dt: number, elapsed: number) => void;
 }
@@ -102,6 +121,9 @@ export interface GameSnapshot {
   activeTargetId: LandmarkId | null;
   boostRemaining: number;
   isNewHighScore: boolean;
+  challengeScore?: number | null;
+  challengerName?: string | null;
+  challengeBeaten?: boolean;
   targetScreenPos: {
     x: number;
     y: number;
@@ -131,6 +153,7 @@ export interface DeliveryGameController {
   };
   getSnapshot: () => GameSnapshot;
   setPointerTarget: (worldPoint: THREE.Vector3 | null) => void;
+  setChallengeTarget?: (score: number | null, challenger?: string | null) => void;
   dispose: () => void;
 }
 
@@ -155,6 +178,7 @@ export interface CameraDirector {
   focusLandmark: (landmark: LandmarkInfo) => void;
   resetOverview: () => void;
   followTarget: (pos: THREE.Vector3, heading: number, dt: number) => void;
+  setZenDrift?: (enabled: boolean) => void;
   update: (dt: number) => void;
   setControlsEnabled: (enabled: boolean) => void;
   dispose: () => void;
@@ -173,6 +197,11 @@ export interface UICallbacks {
   onStartGame: () => void;
   onExitGame: () => void;
   onResetCamera: () => void;
+  onPlaqueChange?: (text: string) => void;
+  onCopyShareLink?: () => void;
+  onDownloadPostcard?: () => void;
+  onCopyChallengeLink?: (score: number, fromName: string) => void;
+  onZenChange?: (zen: boolean) => void;
 }
 
 export interface VillageUIController {
@@ -185,4 +214,7 @@ export interface VillageUIController {
   setHoverLabel: (label: string | null, x?: number, y?: number) => void;
   updateGame: (snapshot: GameSnapshot) => void;
   showToast: (text: string) => void;
+  setPlaqueText?: (text: string) => void;
+  setZenMode?: (zen: boolean) => void;
+  setChallengeBanner?: (score: number | null, challenger?: string | null) => void;
 }
