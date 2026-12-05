@@ -1,13 +1,19 @@
 import * as THREE from 'three';
-import type { DecorItem, DecorKind, ObstacleCircle } from '../../types/village';
+import type {
+  DecorItem,
+  DecorKind,
+  ObstacleCircle,
+  SerializedDecorItem
+} from '../../types/village';
 import type { VillageMaterials } from '../materials';
 import {
   createCandyCane,
+  createContactShadowDecal,
   createFrostedPineTree,
   createGumdrop
 } from '../geometryHelpers';
 import { buildMarshmallowSnowman } from './candyProps';
-import { getTerrainHeight, isInsidePondEllipse } from './platterTerrain';
+import { getTerrainHeight, isInsidePondEllipse, isOnPlazaCobble } from './platterTerrain';
 
 export interface DecoratorResult {
   group: THREE.Group;
@@ -15,6 +21,7 @@ export interface DecoratorResult {
   undoDecoration: () => boolean;
   clearDecorations: () => void;
   getDecorationCount: () => number;
+  exportDecorations: () => SerializedDecorItem[];
   update: (dt: number, elapsed: number, lampFactor: number) => void;
 }
 
@@ -288,8 +295,7 @@ export function createCandyDecorator(
       return null;
     }
 
-    const r = Math.hypot(x, z);
-    const groundY = getTerrainHeight(x, z) + (r >= 3.05 && r <= 5.65 ? 0.018 : 0);
+    const groundY = getTerrainHeight(x, z) + (isOnPlazaCobble(x, z) ? 0.018 : 0);
     const placedPos = new THREE.Vector3(x, groundY, z);
 
     const wrapper = new THREE.Group();
@@ -307,6 +313,8 @@ export function createCandyDecorator(
         gumdropCycle++;
         sparkleHex = gumdropSparkleHex[idx];
 
+        wrapper.add(createContactShadowDecal(0.42, 0.42, 0.28));
+
         const dollop = buildIcingDollop(mats);
         wrapper.add(dollop);
 
@@ -317,6 +325,8 @@ export function createCandyDecorator(
       }
 
       case 'candy-cane': {
+        wrapper.add(createContactShadowDecal(0.36, 0.36, 0.26));
+
         const mound = new THREE.Mesh(
           new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
           mats.powderedSnow
@@ -346,12 +356,16 @@ export function createCandyDecorator(
       }
 
       case 'frosted-pine': {
-        const pine = createFrostedPineTree(1.48, 0.54, mats, true);
+        wrapper.add(createContactShadowDecal(0.64, 0.64, 0.32));
+
+        const pine = createFrostedPineTree(1.48, 0.54, mats, true, nextId * 97 + 13);
         wrapper.add(pine);
         break;
       }
 
       case 'snowman': {
+        wrapper.add(createContactShadowDecal(0.5, 0.5, 0.3));
+
         const wearTopHat = snowmanCycle % 2 === 0;
         snowmanCycle++;
         const miniSnowman = buildMarshmallowSnowman(mats, 0.68, wearTopHat);
@@ -360,6 +374,8 @@ export function createCandyDecorator(
       }
 
       case 'lantern': {
+        wrapper.add(createContactShadowDecal(0.38, 0.38, 0.26));
+
         const built = buildMiniLanternPost(mats, glowTexture);
         wrapper.add(built.group);
         haloSprite = built.haloSprite;
@@ -410,6 +426,13 @@ export function createCandyDecorator(
 
   const getDecorationCount = (): number => entries.length;
 
+  const exportDecorations = (): SerializedDecorItem[] =>
+    entries.map((entry) => ({
+      kind: entry.item.kind,
+      x: Number(entry.item.position.x.toFixed(2)),
+      z: Number(entry.item.position.z.toFixed(2))
+    }));
+
   const update = (dt: number, elapsed: number, lampFactor: number): void => {
     const safeDt = Math.min(dt, 0.05);
     for (let i = 0; i < entries.length; i++) {
@@ -442,6 +465,7 @@ export function createCandyDecorator(
     undoDecoration,
     clearDecorations,
     getDecorationCount,
+    exportDecorations,
     update
   };
 }

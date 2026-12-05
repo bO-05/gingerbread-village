@@ -3,6 +3,7 @@ import type { ObstacleCircle } from '../../types/village';
 import type { VillageMaterials } from '../materials';
 import {
   createCandyCane,
+  createContactShadowDecal,
   createFrostedPineTree,
   createGumdrop,
   createIcingBeadLine,
@@ -137,9 +138,103 @@ function buildGiftBox(
 }
 
 /**
- * Builds the Grand Centerpiece Frosted Pine Tree at (0, 0, 0) (~5.4 units tall),
- * complete with lush snow-capped tiers, spiraled fairy-light garland, jewel ornaments,
- * glowing spun-caramel star topper, and 5 candy-wrapped gift boxes nestled underneath.
+ * Computes the unit surface normal of the sculpted snow terrain at (x, z) via finite differences
+ * so contact shadow decals on sloped outer snowbanks lie flush without edge clipping.
+ */
+function getTerrainNormal(x: number, z: number): THREE.Vector3 {
+  const eps = 0.24;
+  const hL = getTerrainHeight(x - eps, z);
+  const hR = getTerrainHeight(x + eps, z);
+  const hD = getTerrainHeight(x, z - eps);
+  const hU = getTerrainHeight(x, z + eps);
+  return new THREE.Vector3(hL - hR, 2 * eps, hD - hU).normalize();
+}
+
+/**
+ * Helper: builds an organically undulating continuous snowdrift pillow pad grounded smoothly at y = 0.
+ */
+function buildSculptedSnowDriftPad(
+  rx: number,
+  rz: number,
+  peakHeight: number,
+  seed: number,
+  mats: VillageMaterials
+): THREE.Mesh {
+  const angSegs = 36;
+  const radSegs = 6;
+  const vertices: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  vertices.push(0, peakHeight, 0);
+  uvs.push(0.5, 0.5);
+
+  const p1 = (Math.sin(seed * 12.7) + 1) * Math.PI;
+  const p2 = (Math.cos(seed * 29.3) + 1) * Math.PI;
+
+  for (let ri = 1; ri <= radSegs; ri++) {
+    const t = ri / radSegs; // 0 = center, 1 = outer feathered edge
+    // Smooth cosine-bell drift dome feathering into y = -0.015 at rim
+    const dome = Math.cos(t * Math.PI * 0.5);
+    const heightProfile = t === 1 ? -0.015 : peakHeight * Math.pow(dome, 1.35);
+
+    for (let ai = 0; ai < angSegs; ai++) {
+      const a = (ai / angSegs) * Math.PI * 2;
+      const radMod =
+        1.0 +
+        0.1 * Math.sin(a * 3 + p1) +
+        0.065 * Math.cos(a * 5 + p2) +
+        0.04 * Math.sin(a * 2 - p1);
+      const hMod =
+        1.0 +
+        0.16 * Math.sin(a * 3 + p2) * t +
+        0.1 * Math.cos(a * 4 - p1) * t;
+
+      const vx = Math.cos(a) * rx * t * radMod;
+      const vz = Math.sin(a) * rz * t * radMod;
+      const vy = heightProfile > 0 ? heightProfile * hMod : heightProfile;
+
+      vertices.push(vx, vy, vz);
+      uvs.push(vx * 0.25 + 0.5, vz * 0.25 + 0.5);
+    }
+  }
+
+  for (let ai = 0; ai < angSegs; ai++) {
+    const next = (ai + 1) % angSegs;
+    indices.push(0, 1 + next, 1 + ai);
+  }
+  for (let ri = 1; ri < radSegs; ri++) {
+    const innerStart = 1 + (ri - 1) * angSegs;
+    const outerStart = 1 + ri * angSegs;
+    for (let ai = 0; ai < angSegs; ai++) {
+      const next = (ai + 1) % angSegs;
+      const i0 = innerStart + ai;
+      const i1 = innerStart + next;
+      const o0 = outerStart + ai;
+      const o1 = outerStart + next;
+      indices.push(i0, i1, o1);
+      indices.push(i0, o1, o0);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mesh = new THREE.Mesh(geo, mats.powderedSnow);
+  mesh.name = 'sculptedSnowDriftPad';
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  return mesh;
+}
+
+/**
+ * Builds the Hero Centerpiece Alpine Spruce at (0, 0, 0) (~5.6 units tall),
+ * nestled in a continuous organically sculpted snowdrift island with a baked contact shadow,
+ * dual warm twinkling fairy-light garlands, brass-capped jewel ornaments,
+ * glowing spun-caramel star topper, and 6 snow-dusted candy-wrapped gift parcels.
  */
 function buildCenterpieceTree(
   mats: VillageMaterials,
@@ -149,61 +244,74 @@ function buildCenterpieceTree(
   const group = new THREE.Group();
   group.name = 'centerpieceTree';
 
-  // Soft snow mound cushioning the tree base
-  const moundGeo = new THREE.SphereGeometry(1.75, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
-  const mound = new THREE.Mesh(moundGeo, mats.powderedSnow);
-  mound.scale.set(1.0, 0.22, 1.0);
-  mound.position.y = 0.01;
-  mound.receiveShadow = true;
-  group.add(mound);
+  // Soft baked radial ambient-occlusion contact shadow decal grounding the entire tree island
+  const baseShadow = createContactShadowDecal(2.38, 2.38, 0.38);
+  baseShadow.position.y = 0.009;
+  group.add(baseShadow);
 
-  // Core grand frosted pine (~5.15m foliage height + star topper to ~5.5m)
-  const mainTree = createFrostedPineTree(5.15, 1.72, mats, false);
+  // Continuous organically sculpted snowdrift island cushioning the tree & gift parcels
+  const driftIsland = buildSculptedSnowDriftPad(2.08, 1.98, 0.28, 77, mats);
+  group.add(driftIsland);
+
+  // Lush 5-tier hero snow-draped alpine spruce (~5.3m foliage height + star topper)
+  const mainTree = createFrostedPineTree(5.3, 1.82, mats, false, 2026);
+  mainTree.position.y = 0.06;
   group.add(mainTree);
 
-  // Spiraled fairy-light garland wrapping smoothly from bottom bough to crown
-  const turns = 4.6;
+  // Dual graceful fairy-light garlands wrapping smoothly from bottom boughs to crown
+  const turns = 5.1;
   const garlandPts: THREE.Vector3[] = [];
   const bulbPositions: THREE.Vector3[] = [];
   const ornamentPositions: THREE.Vector3[] = [];
-  const samples = 96;
+  const samples = 116;
 
   for (let i = 0; i <= samples; i++) {
     const t = i / samples; // 0 = bottom, 1 = top
     const angle = t * turns * Math.PI * 2;
-    const y = THREE.MathUtils.lerp(0.95, 4.78, t);
-    const radius = THREE.MathUtils.lerp(1.66, 0.2, Math.pow(t, 0.92)) + Math.sin(angle * 4) * 0.04;
+    const swagDroop = Math.abs(Math.sin(t * 24.0)) * 0.065 * (1 - t * 0.5);
+    const y = THREE.MathUtils.lerp(0.92, 4.92, t) - swagDroop;
+    const radius =
+      THREE.MathUtils.lerp(1.74, 0.21, Math.pow(t, 0.9)) + Math.sin(angle * 5) * 0.045;
     const p = new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     garlandPts.push(p);
 
     if (i % 2 === 0 && i < samples) {
-      bulbPositions.push(p.clone().add(new THREE.Vector3(Math.cos(angle) * 0.04, -0.02, Math.sin(angle) * 0.04)));
+      bulbPositions.push(
+        p.clone().add(new THREE.Vector3(Math.cos(angle) * 0.045, -0.025, Math.sin(angle) * 0.045))
+      );
     }
     if (i % 4 === 1 && i < samples - 6) {
-      ornamentPositions.push(p.clone().add(new THREE.Vector3(Math.cos(angle) * 0.06, -0.09, Math.sin(angle) * 0.06)));
+      ornamentPositions.push(
+        p.clone().add(new THREE.Vector3(Math.cos(angle) * 0.075, -0.1, Math.sin(angle) * 0.075))
+      );
     }
   }
 
   const garlandCurve = new THREE.CatmullRomCurve3(garlandPts);
-  const wireGeo = new THREE.TubeGeometry(garlandCurve, 120, 0.018, 6, false);
+  const wireGeo = new THREE.TubeGeometry(garlandCurve, 128, 0.017, 6, false);
   const wireMesh = new THREE.Mesh(wireGeo, mats.chocolateDark);
   group.add(wireMesh);
 
-  // Glowing golden fairy bulbs along the spiral
-  const bulbGeo = new THREE.SphereGeometry(0.056, 9, 7);
+  // Glowing golden fairy bulbs along the garland (bloom-ready via mats.lanternGlow)
+  const bulbGeo = new THREE.SphereGeometry(0.056, 8, 6);
   const bulbs = new THREE.InstancedMesh(bulbGeo, mats.lanternGlow, bulbPositions.length);
   bulbs.name = 'centerTreeFairyBulbs';
   const dummy = new THREE.Object3D();
   for (let i = 0; i < bulbPositions.length; i++) {
     dummy.position.copy(bulbPositions[i]);
-    dummy.scale.setScalar(0.9 + (i % 3) * 0.12);
+    dummy.scale.setScalar(0.88 + (i % 3) * 0.13);
     dummy.updateMatrix();
     bulbs.setMatrixAt(i, dummy.matrix);
   }
   bulbs.instanceMatrix.needsUpdate = true;
   group.add(bulbs);
 
-  // Jewel gumdrop ornaments + glossy peppermint baubles
+  // Subtle warm twinkling golden micro-halos tucked on selected fairy bulbs for magical depth
+  for (let i = 3; i < bulbPositions.length; i += 5) {
+    addGlowHalo(group, bulbPositions[i], 0.42, 0.48, i * 0.87, glowTexture, halos);
+  }
+
+  // Jewel gumdrop ornaments topped with tiny brushed-brass crown caps (instanced by color for low draw calls)
   const ornMats = [
     mats.gumdropRuby,
     mats.gumdropAmber,
@@ -211,15 +319,41 @@ function buildCenterpieceTree(
     mats.gumdropSky,
     mats.gumdropPlum
   ];
-  const ornGeo = new THREE.SphereGeometry(0.088, 12, 10);
+  const ornGeo = new THREE.SphereGeometry(0.088, 10, 8);
+  const capGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.026, 6);
+  const ornBuckets: THREE.Vector3[][] = ornMats.map(() => []);
   for (let i = 0; i < ornamentPositions.length; i++) {
-    const orn = new THREE.Mesh(ornGeo, ornMats[i % ornMats.length]);
-    orn.position.copy(ornamentPositions[i]);
-    orn.castShadow = true;
-    group.add(orn);
+    ornBuckets[i % ornMats.length].push(ornamentPositions[i]);
+  }
+  for (let b = 0; b < ornMats.length; b++) {
+    if (ornBuckets[b].length === 0) continue;
+    const inst = new THREE.InstancedMesh(ornGeo, ornMats[b], ornBuckets[b].length);
+    for (let k = 0; k < ornBuckets[b].length; k++) {
+      dummy.position.copy(ornBuckets[b][k]);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      inst.setMatrixAt(k, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.castShadow = true;
+    group.add(inst);
+  }
+  if (ornamentPositions.length > 0) {
+    const caps = new THREE.InstancedMesh(capGeo, mats.brassPlaque, ornamentPositions.length);
+    for (let i = 0; i < ornamentPositions.length; i++) {
+      const pos = ornamentPositions[i];
+      dummy.position.set(pos.x, pos.y + 0.088, pos.z);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      caps.setMatrixAt(i, dummy.matrix);
+    }
+    caps.instanceMatrix.needsUpdate = true;
+    caps.computeBoundingSphere();
+    group.add(caps);
   }
 
-  // Radiant spun-caramel & glowing golden 5-point star topper at y = 5.42
+  // Radiant spun-caramel & glowing golden 5-point star topper at y = 5.56
   const starSize = 0.36;
   const starShape = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -243,36 +377,46 @@ function buildCenterpieceTree(
 
   const starMat = new THREE.MeshStandardMaterial({
     name: 'spunCaramelStar',
-    color: new THREE.Color('#ffd86e'),
-    emissive: new THREE.Color('#ffbd3b'),
-    emissiveIntensity: 1.65,
+    color: new THREE.Color('#ffdf7e'),
+    emissive: new THREE.Color('#ffbc38'),
+    emissiveIntensity: 1.85,
     roughness: 0.22,
     metalness: 0.25
   });
   const starMesh = new THREE.Mesh(starGeo, starMat);
-  starMesh.position.set(0, 5.42, 0);
+  starMesh.position.set(0, 5.56, 0);
   starMesh.castShadow = true;
   group.add(starMesh);
 
-  addGlowHalo(group, new THREE.Vector3(0, 5.42, 0), 1.85, 0.85, 0.0, glowTexture, halos);
+  addGlowHalo(group, new THREE.Vector3(0, 5.56, 0), 1.9, 0.85, 0.0, glowTexture, halos);
 
   // Subtle warm accent point light illuminating the gifts and snow beneath the centerpiece tree
   const treeLight = new THREE.PointLight('#ffbe6b', 1.6, 11, 1.8);
-  treeLight.position.set(0, 2.7, 0);
+  treeLight.position.set(0, 2.8, 0);
   group.add(treeLight);
 
-  // 5 colorful candy-wrapped gift boxes tucked under the lower branches (inside r = 1.65)
+  // 6 cozy snow-dusted candy-wrapped gift parcels nestled in the continuous snowdrift
   const giftSpecs = [
-    { x: 0.92, z: 0.78, w: 0.52, h: 0.42, d: 0.48, rot: 0.35, box: mats.sleighRed, rib: mats.royalIcing },
-    { x: -1.05, z: 0.62, w: 0.46, h: 0.54, d: 0.44, rot: -0.45, box: mats.gumdropEmerald, rib: mats.caramelGlaze },
+    { x: 0.94, z: 0.78, w: 0.52, h: 0.42, d: 0.48, rot: 0.35, box: mats.sleighRed, rib: mats.royalIcing },
+    { x: -1.06, z: 0.62, w: 0.46, h: 0.54, d: 0.44, rot: -0.45, box: mats.gumdropEmerald, rib: mats.caramelGlaze },
     { x: 0.12, z: 1.18, w: 0.58, h: 0.36, d: 0.42, rot: 0.12, box: mats.gumdropSky, rib: mats.royalIcing },
     { x: -0.78, z: -0.96, w: 0.48, h: 0.44, d: 0.5, rot: 0.68, box: mats.gumdropPlum, rib: mats.caramelGlaze },
-    { x: 1.02, z: -0.72, w: 0.44, h: 0.38, d: 0.44, rot: -0.28, box: mats.gumdropAmber, rib: mats.sleighRed }
+    { x: 1.02, z: -0.72, w: 0.44, h: 0.38, d: 0.44, rot: -0.28, box: mats.gumdropAmber, rib: mats.sleighRed },
+    { x: -0.26, z: 0.86, w: 0.34, h: 0.28, d: 0.34, rot: 0.52, box: mats.caramelGlaze, rib: mats.royalIcing }
   ];
 
   for (const gs of giftSpecs) {
     const gift = buildGiftBox(gs.w, gs.h, gs.d, gs.box, gs.rib);
-    gift.position.set(gs.x, 0.06, gs.z);
+    // Soft dusting of powdered snow resting on one corner of the gift lid
+    const snowDust = new THREE.Mesh(
+      new THREE.SphereGeometry(Math.min(gs.w, gs.d) * 0.32, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      mats.powderedSnow
+    );
+    snowDust.scale.set(1.2, 0.28, 0.95);
+    snowDust.position.set(gs.w * 0.14, gs.h + 0.015, -gs.d * 0.12);
+    gift.add(snowDust);
+
+    gift.position.set(gs.x, 0.07, gs.z);
     gift.rotation.y = gs.rot;
     group.add(gift);
   }
@@ -281,51 +425,162 @@ function buildCenterpieceTree(
 }
 
 /**
- * Builds 28 varied frosted pine trees organically arranged in the outer snowbank ring (r = 15.3..17.4).
+ * Builds 7 natural asymmetric alpine pine groves (clusters of 3-5 varied spires, fuller spruces,
+ * and saplings) along the outer snowbanks (r = 15.2..17.4), leaving scenic snow-meadow clearings
+ * between groves and keeping the south (+Z) viewing window wide open. Every tree is grounded
+ * with a slope-aligned contact shadow decal.
  */
 function buildOuterPineForest(mats: VillageMaterials): THREE.Group {
   const group = new THREE.Group();
   group.name = 'outerPineForest';
 
   const rng = seededRand(4109);
-  const treeCount = 28;
-  // Distribute all 28 pines organically around the snowbank ring while leaving a graceful
-  // south-front viewing window around +Z (PI/2 ± 0.30 rad) so the brass plaque & train shine!
-  const windowHalf = 0.3;
-  const arcStart = Math.PI * 0.5 + windowHalf;
-  const arcSpan = Math.PI * 2 - windowHalf * 2;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const gumMats = [
+    mats.gumdropRuby,
+    mats.gumdropEmerald,
+    mats.gumdropAmber,
+    mats.gumdropPlum,
+    mats.gumdropSky
+  ];
 
-  for (let i = 0; i < treeCount; i++) {
-    const t = (i + 0.5) / treeCount;
-    const baseAngle = arcStart + t * arcSpan;
-    const angle = baseAngle + (rng() - 0.5) * 0.11;
-    const r = 15.35 + rng() * 2.0; // Strictly inside 15.3..17.4, well outside r = 14.3 train track!
-    const x = Math.cos(angle) * r;
-    const z = Math.sin(angle) * r;
-    const groundY = getTerrainHeight(x, z);
+  interface GroveMember {
+    da: number;       // angular offset from grove center (rad)
+    r: number;        // radial distance (15.25..17.35)
+    height: number;
+    ratio: number;    // radius / height (slender spire ~0.27 vs fuller spruce ~0.37)
+    lights?: boolean;
+  }
 
-    const height = 2.0 + rng() * 2.15;
-    const radius = height * (0.31 + rng() * 0.06);
-    const hasLights = i % 4 === 0;
+  interface AlpineGrove {
+    centerAngle: number;
+    members: GroveMember[];
+  }
 
-    const pine = createFrostedPineTree(height, radius, mats, hasLights);
-    pine.position.set(x, groundY - 0.08, z);
-    pine.rotation.y = rng() * Math.PI * 2;
-    group.add(pine);
+  // 7 asymmetric groves around the rim (angle = PI/2 is +Z south viewing window — kept wide open!)
+  const groves: AlpineGrove[] = [
+    // 1. SW Lookout Grove (just west of south viewing window)
+    {
+      centerAngle: 2.18,
+      members: [
+        { da: -0.04, r: 16.45, height: 3.95, ratio: 0.28, lights: true },
+        { da: 0.07, r: 15.75, height: 2.85, ratio: 0.34 },
+        { da: -0.14, r: 16.95, height: 2.25, ratio: 0.36 },
+        { da: 0.14, r: 16.7, height: 1.68, ratio: 0.39 }
+      ]
+    },
+    // 2. West Windmill Ridge Grove (dense 5-tree backdrop)
+    {
+      centerAngle: 2.94,
+      members: [
+        { da: 0.0, r: 16.7, height: 4.3, ratio: 0.27 },
+        { da: -0.11, r: 15.85, height: 3.15, ratio: 0.34, lights: true },
+        { da: 0.1, r: 16.1, height: 3.4, ratio: 0.31 },
+        { da: 0.2, r: 16.9, height: 2.15, ratio: 0.36 },
+        { da: -0.19, r: 16.65, height: 1.75, ratio: 0.39 }
+      ]
+    },
+    // 3. NW Snowman Hollow Grove
+    {
+      centerAngle: -2.42,
+      members: [
+        { da: 0.02, r: 16.55, height: 3.85, ratio: 0.29 },
+        { da: -0.1, r: 15.7, height: 2.6, ratio: 0.35 },
+        { da: 0.13, r: 16.15, height: 2.95, ratio: 0.33, lights: true },
+        { da: -0.03, r: 15.35, height: 1.62, ratio: 0.4 }
+      ]
+    },
+    // 4. North Bakery Alpine Crown (tall framing spruces behind Zuckerhaus Clocktower)
+    {
+      centerAngle: -1.56,
+      members: [
+        { da: -0.14, r: 16.75, height: 4.45, ratio: 0.27, lights: true },
+        { da: 0.12, r: 16.6, height: 4.15, ratio: 0.28 },
+        { da: -0.02, r: 17.15, height: 3.45, ratio: 0.32 },
+        { da: -0.25, r: 15.85, height: 2.45, ratio: 0.36 },
+        { da: 0.24, r: 15.9, height: 2.3, ratio: 0.36, lights: true }
+      ]
+    },
+    // 5. NE Market Ridge Grove
+    {
+      centerAngle: -0.78,
+      members: [
+        { da: 0.0, r: 16.5, height: 3.9, ratio: 0.29 },
+        { da: -0.11, r: 15.7, height: 2.85, ratio: 0.34 },
+        { da: 0.11, r: 16.85, height: 2.4, ratio: 0.35, lights: true },
+        { da: 0.05, r: 15.4, height: 1.55, ratio: 0.4 }
+      ]
+    },
+    // 6. East Chapel Spruce Stand
+    {
+      centerAngle: -0.08,
+      members: [
+        { da: 0.03, r: 16.75, height: 4.25, ratio: 0.27 },
+        { da: -0.09, r: 15.9, height: 3.1, ratio: 0.34, lights: true },
+        { da: 0.13, r: 16.15, height: 2.7, ratio: 0.35 },
+        { da: -0.17, r: 16.85, height: 1.85, ratio: 0.38 }
+      ]
+    },
+    // 7. SE Toyshop Grove (stopping cleanly east of the south viewing window)
+    {
+      centerAngle: 0.78,
+      members: [
+        { da: -0.05, r: 16.55, height: 3.85, ratio: 0.28, lights: true },
+        { da: 0.07, r: 15.75, height: 2.9, ratio: 0.33 },
+        { da: -0.15, r: 16.15, height: 2.25, ratio: 0.36 },
+        { da: 0.16, r: 16.8, height: 1.65, ratio: 0.39 }
+      ]
+    }
+  ];
 
-    // Scatter occasional jewel gumdrops & mini snow puffs near outer forest bases
-    if (i % 3 === 1) {
-      const gumMats = [mats.gumdropRuby, mats.gumdropEmerald, mats.gumdropAmber, mats.gumdropPlum, mats.gumdropSky];
-      for (let k = 0; k < 2; k++) {
-        const ga = angle + (k === 0 ? 0.04 : -0.05);
-        const gr = r - 0.55 - k * 0.22;
-        const gx = Math.cos(ga) * gr;
-        const gz = Math.sin(ga) * gr;
-        const gy = getTerrainHeight(gx, gz);
-        const drop = createGumdrop(0.16 + rng() * 0.06, 0.2 + rng() * 0.08, gumMats[(i + k) % gumMats.length]);
-        drop.position.set(gx, gy - 0.01, gz);
-        group.add(drop);
-      }
+  let treeIdx = 0;
+  for (let g = 0; g < groves.length; g++) {
+    const grove = groves[g];
+    for (let m = 0; m < grove.members.length; m++) {
+      treeIdx++;
+      const spec = grove.members[m];
+      const angle = grove.centerAngle + spec.da + (rng() - 0.5) * 0.025;
+      const r = THREE.MathUtils.clamp(spec.r + (rng() - 0.5) * 0.24, 15.25, 17.38);
+      const x = Math.cos(angle) * r;
+      const z = Math.sin(angle) * r;
+      const groundY = getTerrainHeight(x, z);
+
+      const height = spec.height * (0.94 + rng() * 0.12);
+      const radius = height * spec.ratio * (0.95 + rng() * 0.1);
+      const pineSeed = g * 131 + m * 37 + 17;
+
+      const pine = createFrostedPineTree(height, radius, mats, Boolean(spec.lights), pineSeed);
+      pine.position.set(x, groundY - 0.09, z);
+      pine.rotation.y = rng() * Math.PI * 2;
+      group.add(pine);
+
+      // Slope-aligned soft contact shadow decal grounding every pine onto the snowbank
+      const normal = getTerrainNormal(x, z);
+      const shadowDecal = createContactShadowDecal(radius * 1.15, radius * 1.15, 0.34);
+      shadowDecal.position.set(
+        x + normal.x * 0.025,
+        groundY + normal.y * 0.025,
+        z + normal.z * 0.025
+      );
+      shadowDecal.quaternion.setFromUnitVectors(upAxis, normal);
+      group.add(shadowDecal);
+    }
+
+    // Cozy jewel gumdrops nestled at the sunny foreground foot of each grove
+    const dropAngle = grove.centerAngle + (rng() - 0.5) * 0.08;
+    for (let k = 0; k < 2; k++) {
+      const ga = dropAngle + (k === 0 ? -0.045 : 0.05);
+      const gr = 15.15 + k * 0.22;
+      const gx = Math.cos(ga) * gr;
+      const gz = Math.sin(ga) * gr;
+      const gy = getTerrainHeight(gx, gz);
+      const drop = createGumdrop(
+        0.15 + rng() * 0.05,
+        0.19 + rng() * 0.07,
+        gumMats[(g + k + treeIdx) % gumMats.length]
+      );
+      drop.position.set(gx, gy - 0.01, gz);
+      group.add(drop);
     }
   }
 
@@ -345,7 +600,11 @@ function buildCandyCaneStreetlamp(
   const group = new THREE.Group();
   group.name = 'candyCaneStreetlamp';
 
-  // Snow base pillow + dark chocolate collar
+  // Soft contact shadow decal + organic snow base pillow + dark chocolate collar
+  const lampShadow = createContactShadowDecal(0.4, 0.4, 0.26);
+  lampShadow.position.y = 0.008;
+  group.add(lampShadow);
+
   const snowBase = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
     mats.powderedSnow
@@ -473,10 +732,12 @@ function buildCandyMarketStall(
   group.position.set(5.0, 0, -8.2);
   group.rotation.y = -0.56; // Faces SW toward village plaza
 
-  // Snow foundation pad
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.38, 0.08, 24), mats.powderedSnow);
-  pad.position.y = 0.03;
-  pad.receiveShadow = true;
+  // Soft baked radial contact shadow decal + organically sculpted snow drift pad
+  const stallShadow = createContactShadowDecal(1.68, 1.28, 0.34);
+  stallShadow.position.y = 0.008;
+  group.add(stallShadow);
+
+  const pad = buildSculptedSnowDriftPad(1.42, 1.08, 0.14, 141, mats);
   group.add(pad);
 
   // Gingerbread market counter body
@@ -778,13 +1039,12 @@ function buildSnowmanDuo(mats: VillageMaterials): THREE.Group {
   group.position.set(-5.2, 0, -8.0);
   group.rotation.y = 0.55;
 
-  // Shared snow drift pillow
-  const drift = new THREE.Mesh(
-    new THREE.SphereGeometry(1.12, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-    mats.powderedSnow
-  );
-  drift.scale.set(1.05, 0.18, 0.85);
-  drift.receiveShadow = true;
+  // Soft baked radial contact shadow decal + sculpted shared snowdrift pillow
+  const duoShadow = createContactShadowDecal(1.42, 1.15, 0.32);
+  duoShadow.position.y = 0.008;
+  group.add(duoShadow);
+
+  const drift = buildSculptedSnowDriftPad(1.22, 0.96, 0.17, 219, mats);
   group.add(drift);
 
   const papa = buildMarshmallowSnowman(mats, 1.05, true);
@@ -919,6 +1179,154 @@ function buildPretzelFencesAndClusters(mats: VillageMaterials): THREE.Group {
 }
 
 /**
+ * Builds a charming hand-carved pretzel-wood village bench with wrought-chocolate legs,
+ * scrolled armrests, a plush frosted powdered-snow cushion, and a baked contact shadow decal.
+ */
+function buildPretzelWoodBench(mats: VillageMaterials, seed: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'pretzelWoodBench';
+
+  // Soft radial contact shadow grounding the bench on the snow/cobble edge
+  const shadow = createContactShadowDecal(0.84, 0.52, 0.3);
+  shadow.position.y = 0.008;
+  group.add(shadow);
+
+  const benchW = 1.24;
+  const seatY = 0.36;
+
+  // Wrought dark-chocolate side frames (4 legs + arched side braces + armrest scrolls)
+  const legGeo = new THREE.CylinderGeometry(0.032, 0.038, seatY + 0.04, 8);
+  const footGeo = new THREE.SphereGeometry(0.045, 7, 5);
+  const armGeo = new THREE.TorusGeometry(0.085, 0.024, 6, 12, Math.PI * 1.15);
+
+  for (const sx of [-benchW * 0.44, benchW * 0.44]) {
+    for (const sz of [-0.18, 0.18]) {
+      const leg = new THREE.Mesh(legGeo, mats.chocolateDark);
+      leg.position.set(sx, seatY * 0.5, sz);
+      leg.rotation.x = sz > 0 ? 0.08 : -0.08;
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      group.add(leg);
+
+      const foot = new THREE.Mesh(footGeo, mats.chocolateDark);
+      foot.scale.set(1, 0.55, 1);
+      foot.position.set(sx, 0.018, sz * 1.08);
+      group.add(foot);
+    }
+
+    // Side stretcher bar
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.4), mats.chocolateDark);
+    brace.position.set(sx, seatY - 0.02, 0);
+    brace.castShadow = true;
+    group.add(brace);
+
+    // Gently reclined backrest stanchion
+    const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.46, 8), mats.chocolateDark);
+    stanchion.position.set(sx, seatY + 0.21, -0.2);
+    stanchion.rotation.x = -0.2;
+    stanchion.castShadow = true;
+    group.add(stanchion);
+
+    // Carved scrolled armrest
+    const arm = new THREE.Mesh(armGeo, mats.chocolateDark);
+    arm.position.set(sx, seatY + 0.14, 0.08);
+    arm.rotation.y = Math.PI * 0.5;
+    arm.castShadow = true;
+    group.add(arm);
+
+    const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.036, 0.32), mats.pretzelWood);
+    armTop.position.set(sx, seatY + 0.2, -0.01);
+    armTop.castShadow = true;
+    group.add(armTop);
+  }
+
+  // 3 hand-carved pretzel-wood seat slats
+  const slatGeo = new THREE.BoxGeometry(benchW, 0.044, 0.115);
+  for (let i = 0; i < 3; i++) {
+    const slat = new THREE.Mesh(slatGeo, mats.pretzelWood);
+    slat.position.set(0, seatY + 0.02, -0.13 + i * 0.135);
+    slat.castShadow = true;
+    slat.receiveShadow = true;
+    group.add(slat);
+  }
+
+  // 2 gently tilted pretzel-wood backrest slats with brass carriage rivets
+  const backSlatGeo = new THREE.BoxGeometry(benchW + 0.04, 0.11, 0.04);
+  const rivetGeo = new THREE.SphereGeometry(0.018, 6, 5);
+  for (let i = 0; i < 2; i++) {
+    const by = seatY + 0.22 + i * 0.16;
+    const bz = -0.21 - i * 0.034;
+    const backSlat = new THREE.Mesh(backSlatGeo, mats.pretzelWood);
+    backSlat.position.set(0, by, bz);
+    backSlat.rotation.x = -0.2;
+    backSlat.castShadow = true;
+    backSlat.receiveShadow = true;
+    group.add(backSlat);
+
+    for (const rx of [-benchW * 0.44, benchW * 0.44]) {
+      const rivet = new THREE.Mesh(rivetGeo, mats.brassPlaque);
+      rivet.position.set(rx, by, bz + 0.024);
+      group.add(rivet);
+    }
+  }
+
+  // Cozy sculpted frosted snow cushion resting naturally across the seat slats
+  const snowSeat = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.11, benchW * 0.72, 6, 12),
+    mats.powderedSnow
+  );
+  snowSeat.rotation.z = Math.PI * 0.5;
+  snowSeat.scale.set(0.45, 1.0, 1.35);
+  snowSeat.position.set((Math.sin(seed * 7.1) * 0.04), seatY + 0.055, 0.01);
+  snowSeat.castShadow = true;
+  snowSeat.receiveShadow = true;
+  group.add(snowSeat);
+
+  // Soft snow ribbon draped along the top backrest rail
+  const backFrost = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.038, benchW * 0.84, 5, 10),
+    mats.royalIcing
+  );
+  backFrost.rotation.z = Math.PI * 0.5;
+  backFrost.scale.set(0.78, 1.0, 0.9);
+  backFrost.position.set(0, seatY + 0.445, -0.25);
+  backFrost.castShadow = true;
+  group.add(backFrost);
+
+  return group;
+}
+
+/**
+ * Places 3 cozy hand-carved pretzel-wood village benches tucked beside the Sugar-Glass Pond
+ * and village square, staying well clear of all delivery paths, porches, and streetlamps.
+ */
+function buildVillageBenches(mats: VillageMaterials): {
+  group: THREE.Group;
+  obstacles: ObstacleCircle[];
+} {
+  const group = new THREE.Group();
+  group.name = 'villageBenches';
+
+  const specs = [
+    { id: 'bench-pond-east', x: 3.75, z: 6.25, rotY: -2.42, seed: 11 },
+    { id: 'bench-pond-west', x: -3.85, z: 6.18, rotY: 2.38, seed: 23 },
+    { id: 'bench-plaza-nw', x: -3.35, z: -5.35, rotY: 0.52, seed: 37 }
+  ];
+
+  const obstacles: ObstacleCircle[] = [];
+  for (const s of specs) {
+    const bench = buildPretzelWoodBench(mats, s.seed);
+    const gy = getTerrainHeight(s.x, s.z);
+    bench.position.set(s.x, gy, s.z);
+    bench.rotation.y = s.rotY;
+    group.add(bench);
+    obstacles.push({ id: s.id, x: s.x, z: s.z, radius: 0.72 });
+  }
+
+  return { group, obstacles };
+}
+
+/**
  * Builds all handcrafted festive village candy props and returns their static obstacle circles.
  */
 export function buildCandyProps(mats: VillageMaterials): CandyPropsResult {
@@ -946,10 +1354,14 @@ export function buildCandyProps(mats: VillageMaterials): CandyPropsResult {
   const fences = buildPretzelFencesAndClusters(mats);
   group.add(fences);
 
+  const benches = buildVillageBenches(mats);
+  group.add(benches.group);
+
   const obstacles: ObstacleCircle[] = [
     { id: 'center-tree', x: 0, z: 0, radius: 1.75 },
     { id: 'market-stall', x: 5.0, z: -8.2, radius: 1.35 },
-    { id: 'snowman-duo', x: -5.2, z: -8.0, radius: 1.15 }
+    { id: 'snowman-duo', x: -5.2, z: -8.0, radius: 1.15 },
+    ...benches.obstacles
   ];
 
   const starMat = starMesh.material as THREE.MeshStandardMaterial;
@@ -957,7 +1369,7 @@ export function buildCandyProps(mats: VillageMaterials): CandyPropsResult {
   const update = (elapsed: number, lampFactor: number): void => {
     // Gentle slow star shimmer & rotation
     starMesh.rotation.y = Math.sin(elapsed * 0.55) * 0.28;
-    starMat.emissiveIntensity = 0.45 + lampFactor * 1.65 + Math.sin(elapsed * 2.6) * 0.14;
+    starMat.emissiveIntensity = 0.55 + lampFactor * 1.85 + Math.sin(elapsed * 2.6) * 0.16;
 
     // Modulate the 3 warm plaza accent point lights cleanly by mood
     treeLight.intensity = 0.18 + lampFactor * 1.95;

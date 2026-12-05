@@ -9,6 +9,7 @@ import type {
 } from '../../types/village';
 import type { VillageMaterials } from '../materials';
 import {
+  createContactShadowDecal,
   createGumdrop,
   createIcingBeadLine,
   createScallopedEaves
@@ -58,8 +59,9 @@ export function hashUnit(seed: number): number {
 }
 
 /**
- * Builds a plush organic royal-icing / powdered-snow foundation skirt grounded flush at y = 0
- * around an elliptical or rectangular building footprint.
+ * Builds a continuous, organically sculpted snowbank collar grounded flush at y = 0
+ * around an elliptical or rectangular building footprint, paired with a baked radial
+ * ambient-occlusion contact shadow decal underneath so every building sits weightily in the snow.
  */
 export function createSnowFoundationSkirt(
   rx: number,
@@ -71,38 +73,120 @@ export function createSnowFoundationSkirt(
   const group = new THREE.Group();
   group.name = 'snowFoundationSkirt';
 
-  // Low sculpted snow plinth flush with ground plane
-  const plinthGeo = new THREE.CylinderGeometry(1, 1.07, 0.14, 28);
-  const plinth = new THREE.Mesh(plinthGeo, mats.powderedSnow);
-  plinth.scale.set(rx * 1.04, 1, rz * 1.04);
-  plinth.position.y = 0.05;
-  group.add(plinth);
+  // 1. Baked soft radial dark-indigo-espresso contact shadow decal underneath the footprint
+  const shadowDecal = createContactShadowDecal(rx * 1.3, rz * 1.3, 0.34);
+  shadowDecal.position.y = 0.008;
+  group.add(shadowDecal);
 
-  // Soft hand-piped snow-pillow scallops around the perimeter
-  const pillowGeo = new THREE.SphereGeometry(1, 12, 8);
-  const pillows = new THREE.InstancedMesh(pillowGeo, mats.royalIcing, lobeCount);
-  const dummy = new THREE.Object3D();
+  // 2. Continuous organically sculpted snowbank collar (smooth S-curve drift cross-section)
+  const radialSegs = Math.max(40, Math.min(64, lobeCount * 2 + 8));
+  // Cross-section profile [radialFracFromInnerWall (0..1), heightFrac (0..1)]
+  const profile: Array<[number, number]> = [
+    [-0.22, 0.14], // Tucked cleanly inside gingerbread wall base
+    [-0.04, 0.72], // Rising snowbank pressed against wall
+    [0.14, 1.0],   // Plump pillowy snowdrift shoulder crest
+    [0.34, 0.88],  // Soft rounded crown roll
+    [0.56, 0.56],  // Graceful S-curve drift mid-slope
+    [0.78, 0.24],  // Lower sweeping snow apron
+    [0.94, 0.05],  // Soft toe transition
+    [1.06, -0.02]  // Feathered seamlessly into the ground snow plane
+  ];
 
-  for (let i = 0; i < lobeCount; i++) {
-    const t = (i / lobeCount) * Math.PI * 2;
-    const jitter = 0.88 + hashUnit(seed + i * 7) * 0.24;
-    const radScale = 0.98 + hashUnit(seed + i * 13) * 0.08;
-    const px = Math.cos(t) * rx * radScale;
-    const pz = Math.sin(t) * rz * radScale;
-    const blobR = Math.max(0.18, Math.min(rx, rz) * 0.16) * jitter;
+  const profCount = profile.length;
+  const cols = radialSegs + 1;
+  const vertices: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
 
-    dummy.position.set(px, blobR * 0.34, pz);
-    dummy.rotation.set(0, -t, 0);
-    dummy.scale.set(blobR * 1.35, blobR * 0.62, blobR * 1.15);
-    dummy.updateMatrix();
-    pillows.setMatrixAt(i, dummy.matrix);
+  const phase1 = hashUnit(seed + 1.3) * Math.PI * 2;
+  const phase2 = hashUnit(seed + 7.9) * Math.PI * 2;
+  const phase3 = hashUnit(seed + 19.7) * Math.PI * 2;
+  const windAng = hashUnit(seed + 31.1) * Math.PI * 2;
+  const windCos = Math.cos(windAng);
+  const windSin = Math.sin(windAng);
+
+  // Subtle squircle softening so rectangular & octagonal buildings both get a snug snowbank hug
+  const baseScale = Math.min(rx, rz);
+  const baseDriftWidth = Math.max(0.42, Math.min(0.76, baseScale * 0.32));
+
+  for (let pi = 0; pi < profCount; pi++) {
+    const [rFrac, hFrac] = profile[pi];
+
+    for (let ai = 0; ai < cols; ai++) {
+      const u = ai / radialSegs;
+      const angle = u * Math.PI * 2;
+      const ca = Math.cos(angle);
+      const sa = Math.sin(angle);
+
+      // Gentle doorway clearance dip near local +Z (angle = PI/2) so front steps stay welcoming & crisp
+      let doorDelta = angle - Math.PI * 0.5;
+      while (doorDelta > Math.PI) doorDelta -= Math.PI * 2;
+      while (doorDelta < -Math.PI) doorDelta += Math.PI * 2;
+      const doorDip = Math.exp(-(doorDelta * doorDelta) / 0.16);
+
+      // Multi-harmonic organic drift height (0.16..0.38) & width undulation
+      const hWave =
+        0.5 +
+        0.24 * Math.sin(angle * 3 + phase1) +
+        0.16 * Math.cos(angle * 5 + phase2) +
+        0.1 * Math.sin(angle * 7 + phase3);
+      const windDrift = 0.5 + 0.5 * (ca * windCos + sa * windSin);
+
+      const rawHeight = 0.16 + hWave * 0.16 + windDrift * 0.06; // ~0.16 .. 0.38
+      const driftHeight = THREE.MathUtils.lerp(rawHeight, 0.095, doorDip * 0.78);
+
+      const wWave =
+        0.84 +
+        0.22 * Math.cos(angle * 3 + phase2) +
+        0.14 * Math.sin(angle * 4 + phase1) +
+        0.12 * windDrift;
+      const driftWidth = baseDriftWidth * wWave * (1 - doorDip * 0.35);
+
+      // Slightly squircle-blended base contour hugs rectangular & octagonal foundations tightly
+      const superEllip = Math.pow(Math.pow(Math.abs(ca), 2.5) + Math.pow(Math.abs(sa), 2.5), -0.4);
+      const contourBlend = THREE.MathUtils.lerp(1.0, superEllip, 0.42);
+
+      const xBase = ca * rx * contourBlend;
+      const zBase = sa * rz * contourBlend;
+      const outX = ca * driftWidth * rFrac;
+      const outZ = sa * driftWidth * rFrac;
+
+      const vx = xBase + outX;
+      const vz = zBase + outZ;
+      const vy = hFrac >= 0 ? hFrac * driftHeight : hFrac;
+
+      vertices.push(vx, vy, vz);
+      uvs.push(vx * 0.24 + 0.5, vz * 0.24 + 0.5);
+    }
   }
-  pillows.instanceMatrix.needsUpdate = true;
-  pillows.computeBoundingSphere();
-  group.add(pillows);
+
+  for (let pi = 0; pi < profCount - 1; pi++) {
+    for (let ai = 0; ai < radialSegs; ai++) {
+      const a = pi * cols + ai;
+      const b = a + 1;
+      const c = (pi + 1) * cols + ai;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const driftGeo = new THREE.BufferGeometry();
+  driftGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  driftGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  driftGeo.setIndex(indices);
+  driftGeo.computeVertexNormals();
+
+  const driftMesh = new THREE.Mesh(driftGeo, mats.powderedSnow);
+  driftMesh.name = 'sculptedSnowbankCollar';
+  driftMesh.castShadow = true;
+  driftMesh.receiveShadow = true;
+  group.add(driftMesh);
 
   return group;
 }
+
+export const createFoundationSnowSkirt = createSnowFoundationSkirt;
 
 /**
  * Builds a recessed arched gingerbread door with piped royal-icing arch trim,

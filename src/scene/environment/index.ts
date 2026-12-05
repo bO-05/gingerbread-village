@@ -62,6 +62,8 @@ export function buildVillageEnvironment(
     undoDecoration: decorator.undoDecoration,
     clearDecorations: decorator.clearDecorations,
     getDecorationCount: decorator.getDecorationCount,
+    exportDecorations: decorator.exportDecorations,
+    setPlaqueText: platter.setPlaqueText,
     spawnSparkleBurst: atmosphere.spawnSparkleBurst,
     update
   };

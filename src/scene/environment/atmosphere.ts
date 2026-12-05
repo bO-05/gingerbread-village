@@ -17,6 +17,10 @@ interface MoodPreset {
   skyMid: THREE.Color;
   skyHorizon: THREE.Color;
   skyNadir: THREE.Color;
+  ridgeFar: THREE.Color;
+  ridgeNear: THREE.Color;
+  mistColor: THREE.Color;
+  mistStrength: number;
   sunGlowColor: THREE.Color;
   sunGlowStrength: number;
   keyColor: THREE.Color;
@@ -31,6 +35,7 @@ interface MoodPreset {
   fogColor: THREE.Color;
   fogDensity: number;
   windowGlow: number;
+  lanternGlow: number;
   starOpacity: number;
   lampFactor: number;
   snowTint: THREE.Color;
@@ -38,72 +43,87 @@ interface MoodPreset {
 
 const MOOD_PRESETS: Record<VillageMood, MoodPreset> = {
   dusk: {
-    skyZenith: new THREE.Color('#1a2240'),
-    skyMid: new THREE.Color('#3b2c4e'),
-    skyHorizon: new THREE.Color('#7a4552'),
-    skyNadir: new THREE.Color('#130f1a'),
-    sunGlowColor: new THREE.Color('#ffa26e'),
-    sunGlowStrength: 0.48,
-    keyColor: new THREE.Color('#ffba7a'),
-    keyIntensity: 1.65,
+    skyZenith: new THREE.Color('#121b33'),
+    skyMid: new THREE.Color('#352e4f'),
+    skyHorizon: new THREE.Color('#7a4654'),
+    skyNadir: new THREE.Color('#171b33'),
+    ridgeFar: new THREE.Color('#3b2d4c'),
+    ridgeNear: new THREE.Color('#1f1b36'),
+    mistColor: new THREE.Color('#a46874'),
+    mistStrength: 0.54,
+    sunGlowColor: new THREE.Color('#ffa26a'),
+    sunGlowStrength: 0.56,
+    keyColor: new THREE.Color('#ffbc7d'),
+    keyIntensity: 1.55,
     keyPosition: new THREE.Vector3(20, 16, 14),
-    hemiSky: new THREE.Color('#a4a5dc'),
-    hemiGround: new THREE.Color('#3c2630'),
+    hemiSky: new THREE.Color('#9ea7de'),
+    hemiGround: new THREE.Color('#3b2836'),
     hemiIntensity: 0.82,
-    rimColor: new THREE.Color('#80a6e8'),
-    rimIntensity: 0.48,
+    rimColor: new THREE.Color('#80a8ea'),
+    rimIntensity: 0.5,
     rimPosition: new THREE.Vector3(-18, 10, -16),
-    fogColor: new THREE.Color('#352536'),
-    fogDensity: 0.0062,
-    windowGlow: 1.18,
-    starOpacity: 0.62,
-    lampFactor: 0.82,
+    fogColor: new THREE.Color('#2c253d'),
+    fogDensity: 0.0056,
+    windowGlow: 1.42,
+    lanternGlow: 2.15,
+    starOpacity: 0.72,
+    lampFactor: 0.86,
     snowTint: new THREE.Color('#fff5ee')
   },
   night: {
-    skyZenith: new THREE.Color('#050814'),
-    skyMid: new THREE.Color('#091124'),
-    skyHorizon: new THREE.Color('#15203d'),
-    skyNadir: new THREE.Color('#04060d'),
-    sunGlowColor: new THREE.Color('#84b0ff'),
-    sunGlowStrength: 0.28,
-    keyColor: new THREE.Color('#8fb2ff'),
+    skyZenith: new THREE.Color('#060b1c'),
+    skyMid: new THREE.Color('#0c1733'),
+    skyHorizon: new THREE.Color('#132242'),
+    skyNadir: new THREE.Color('#050814'),
+    ridgeFar: new THREE.Color('#132140'),
+    ridgeNear: new THREE.Color('#0a1226'),
+    mistColor: new THREE.Color('#243b6b'),
+    mistStrength: 0.4,
+    sunGlowColor: new THREE.Color('#7faeff'),
+    sunGlowStrength: 0.32,
+    keyColor: new THREE.Color('#90b4ff'),
     keyIntensity: 0.88,
     keyPosition: new THREE.Vector3(-16, 22, 16),
-    hemiSky: new THREE.Color('#4f6bb0'),
-    hemiGround: new THREE.Color('#1c1424'),
-    hemiIntensity: 0.56,
-    rimColor: new THREE.Color('#ffbe78'),
-    rimIntensity: 0.36,
+    hemiSky: new THREE.Color('#5270b8'),
+    hemiGround: new THREE.Color('#1b1628'),
+    hemiIntensity: 0.58,
+    rimColor: new THREE.Color('#ffc27c'),
+    rimIntensity: 0.38,
     rimPosition: new THREE.Vector3(16, 9, -14),
-    fogColor: new THREE.Color('#0b1122'),
-    fogDensity: 0.0074,
-    windowGlow: 1.85,
+    fogColor: new THREE.Color('#0c162e'),
+    fogDensity: 0.0068,
+    windowGlow: 1.95,
+    lanternGlow: 2.65,
     starOpacity: 1.0,
     lampFactor: 1.0,
     snowTint: new THREE.Color('#d8e6ff')
   },
   morning: {
-    skyZenith: new THREE.Color('#6ca2dc'),
-    skyMid: new THREE.Color('#9ec9ee'),
-    skyHorizon: new THREE.Color('#d6ebfc'),
-    skyNadir: new THREE.Color('#5b7ca0'),
-    sunGlowColor: new THREE.Color('#fff4d4'),
-    sunGlowStrength: 0.52,
-    keyColor: new THREE.Color('#fff1d6'),
-    keyIntensity: 2.35,
+    skyZenith: new THREE.Color('#5b94d4'),
+    skyMid: new THREE.Color('#9bc5ec'),
+    skyHorizon: new THREE.Color('#e3f1fc'),
+    skyNadir: new THREE.Color('#8bb4dc'),
+    ridgeFar: new THREE.Color('#a7c2df'),
+    ridgeNear: new THREE.Color('#86a7cc'),
+    mistColor: new THREE.Color('#eaf5fe'),
+    mistStrength: 0.56,
+    sunGlowColor: new THREE.Color('#fff6db'),
+    sunGlowStrength: 0.46,
+    keyColor: new THREE.Color('#fff2d9'),
+    keyIntensity: 2.05,
     keyPosition: new THREE.Vector3(22, 26, 16),
     hemiSky: new THREE.Color('#dceeff'),
-    hemiGround: new THREE.Color('#7a6c66'),
-    hemiIntensity: 0.96,
+    hemiGround: new THREE.Color('#7a6c68'),
+    hemiIntensity: 0.88,
     rimColor: new THREE.Color('#9ec6f2'),
-    rimIntensity: 0.44,
+    rimIntensity: 0.42,
     rimPosition: new THREE.Vector3(-18, 12, -16),
-    fogColor: new THREE.Color('#bdd9f0'),
-    fogDensity: 0.004,
-    windowGlow: 0.35,
+    fogColor: new THREE.Color('#cce2f5'),
+    fogDensity: 0.0038,
+    windowGlow: 0.42,
+    lanternGlow: 0.62,
     starOpacity: 0.0,
-    lampFactor: 0.14,
+    lampFactor: 0.16,
     snowTint: new THREE.Color('#ffffff')
   }
 };
@@ -230,7 +250,9 @@ function createSmokePuffTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Procedural gradient Sky Dome with soft directional alpenglow horizon glow.
+ * Painterly storybook alpine sky dome with 4-stop gradient, warm directional alpenglow scatter,
+ * subtle high twilight cloud wisps, and two layered distant silhouette alpine mountain ridges
+ * wrapped in soft atmospheric valley mist bands.
  */
 function buildSkyDome(initial: MoodPreset): {
   mesh: THREE.Mesh;
@@ -239,6 +261,10 @@ function buildSkyDome(initial: MoodPreset): {
     uMid: { value: THREE.Color };
     uHorizon: { value: THREE.Color };
     uNadir: { value: THREE.Color };
+    uRidgeFar: { value: THREE.Color };
+    uRidgeNear: { value: THREE.Color };
+    uMistColor: { value: THREE.Color };
+    uMistStrength: { value: number };
     uSunDir: { value: THREE.Vector3 };
     uSunGlowColor: { value: THREE.Color };
     uSunGlowStrength: { value: number };
@@ -249,6 +275,10 @@ function buildSkyDome(initial: MoodPreset): {
     uMid: { value: initial.skyMid.clone() },
     uHorizon: { value: initial.skyHorizon.clone() },
     uNadir: { value: initial.skyNadir.clone() },
+    uRidgeFar: { value: initial.ridgeFar.clone() },
+    uRidgeNear: { value: initial.ridgeNear.clone() },
+    uMistColor: { value: initial.mistColor.clone() },
+    uMistStrength: { value: initial.mistStrength },
     uSunDir: { value: initial.keyPosition.clone().normalize() },
     uSunGlowColor: { value: initial.sunGlowColor.clone() },
     uSunGlowStrength: { value: initial.sunGlowStrength }
@@ -273,38 +303,89 @@ function buildSkyDome(initial: MoodPreset): {
       uniform vec3 uMid;
       uniform vec3 uHorizon;
       uniform vec3 uNadir;
+      uniform vec3 uRidgeFar;
+      uniform vec3 uRidgeNear;
+      uniform vec3 uMistColor;
+      uniform float uMistStrength;
       uniform vec3 uSunDir;
       uniform vec3 uSunGlowColor;
       uniform float uSunGlowStrength;
       varying vec3 vWorldDir;
 
+      // Crisp triangular alpine peak harmonic for distant storybook mountain silhouettes
+      float peakWave(float x) {
+        return 1.0 - abs(sin(x));
+      }
+
       void main() {
         vec3 dir = normalize(vWorldDir);
-        float h = dir.y;
+        // Shift effective horizon to dir.y = -0.34 so the painterly twilight gradient,
+        // alpenglow horizon, and distant alpine ridges shine in BOTH overview & close-up views!
+        float h = dir.y + 0.34;
+        float az = atan(dir.z, dir.x);
 
         vec3 sky;
         if (h >= 0.0) {
-          float t1 = smoothstep(0.0, 0.28, h);
-          float t2 = smoothstep(0.22, 0.85, h);
+          float t1 = smoothstep(0.0, 0.14, h);
+          float t2 = smoothstep(0.1, 0.44, h);
           sky = mix(uHorizon, uMid, t1);
           sky = mix(sky, uZenith, t2);
         } else {
-          float tn = smoothstep(0.0, -0.45, h);
+          float tn = smoothstep(0.0, -0.38, h);
           sky = mix(uHorizon, uNadir, tn);
         }
 
-        // Soft directional twilight / alpine sun halo near horizon
+        // Soft directional alpine sun/moon alpenglow near horizon
         float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-        float horizonBand = exp(-abs(h - 0.06) * 4.2);
-        float glow = pow(sunDot, 5.0) * 0.65 + pow(sunDot, 22.0) * 0.45;
-        sky += uSunGlowColor * glow * uSunGlowStrength * (0.45 + 0.55 * horizonBand);
+        float horizonBand = exp(-abs(h - 0.05) * 5.2);
+        float glow = pow(sunDot, 4.0) * 0.62 + pow(sunDot, 18.0) * 0.42;
+        sky += uSunGlowColor * glow * uSunGlowStrength * (0.4 + 0.6 * horizonBand);
+
+        // Delicate painterly high twilight cirrus wisps
+        float wispBand = smoothstep(0.06, 0.18, h) * smoothstep(0.46, 0.2, h);
+        float wispNoise =
+          0.5 +
+          0.28 * sin(az * 4.0 + h * 15.0 + 0.6) +
+          0.22 * cos(az * 7.0 - h * 20.0 + 1.9);
+        float wispMask = smoothstep(0.56, 0.9, wispNoise) * wispBand;
+        sky = mix(sky, mix(uHorizon, uSunGlowColor, 0.45), wispMask * 0.16);
+
+        // Distant alpine ridge layer 1 (far snow-veiled peaks)
+        float farProfile =
+          0.022 +
+          0.044 * peakWave(az * 2.5 + 0.4) +
+          0.024 * peakWave(az * 5.0 - 1.2) +
+          0.013 * sin(az * 9.0 + 0.8);
+        float farMask = smoothstep(farProfile + 0.008, farProfile - 0.005, h) * smoothstep(-0.2, -0.02, h);
+        float farCrestGlow = smoothstep(farProfile - 0.025, farProfile, h) * (0.35 + 0.65 * pow(sunDot, 2.5));
+        vec3 farCol = mix(uRidgeFar, uMistColor, 0.3 + 0.25 * farCrestGlow);
+        sky = mix(sky, farCol, farMask * 0.78);
+
+        // Mid-horizon soft alpine valley mist band weaving between far & near ridges
+        float valleyMist = exp(-pow((h - 0.022) * 16.0, 2.0)) * (0.68 + 0.32 * sin(az * 3.0 + 1.1));
+        sky = mix(sky, uMistColor, valleyMist * uMistStrength * 0.46);
+
+        // Closer alpine silhouette ridge layer 2 (rich deeper indigo-violet foothills)
+        float nearProfile =
+          0.002 +
+          0.028 * peakWave(az * 3.0 + 2.15) +
+          0.016 * peakWave(az * 6.0 + 0.5) +
+          0.009 * cos(az * 11.0 - 0.7);
+        float nearMask = smoothstep(nearProfile + 0.006, nearProfile - 0.005, h) * smoothstep(-0.26, -0.04, h);
+        float nearBaseFade = smoothstep(-0.1, 0.03, h);
+        vec3 nearCol = mix(uNadir, uRidgeNear, nearBaseFade);
+        sky = mix(sky, nearCol, nearMask * 0.86);
+
+        // Soft glowing mist cushion right along the distant valley floor
+        float lowMist = exp(-pow((h + 0.01) * 16.0, 2.0));
+        sky = mix(sky, uMistColor, lowMist * uMistStrength * 0.32);
 
         gl_FragColor = vec4(sky, 1.0);
       }
     `
   });
 
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(110, 32, 20), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(110, 40, 24), mat);
   mesh.name = 'skyDome';
   mesh.frustumCulled = false;
   return { mesh, uniforms };
@@ -340,8 +421,8 @@ function buildStarfield(): {
 
   for (let i = 0; i < starCount; i++) {
     const theta = rand() * Math.PI * 2;
-    const elev = 0.08 + Math.pow(rand(), 0.72) * 0.9; // Upper sky dome above horizon
-    const phi = Math.acos(elev);
+    const elev = -0.25 + Math.pow(rand(), 0.78) * 1.2; // Visible across both overview twilight & high zenith
+    const phi = Math.acos(THREE.MathUtils.clamp(elev, -0.98, 0.99));
     const rad = 96;
 
     positions[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
@@ -485,8 +566,10 @@ export function buildAtmosphere(scene: THREE.Scene, mats: VillageMaterials): Atm
   group.add(rimLight);
 
   let currentWindowGlow = initial.windowGlow;
+  let currentLanternGlow = initial.lanternGlow;
   let currentLampFactor = initial.lampFactor;
   mats.setWindowGlow(currentWindowGlow);
+  mats.lanternGlow.emissiveIntensity = currentLanternGlow;
 
   // --- 4. Snowfall Particle System (1,500 radial-gradient snowflakes) ---
   const MAX_SNOW = 1500;
@@ -716,6 +799,14 @@ export function buildAtmosphere(scene: THREE.Scene, mats: VillageMaterials): Atm
     sky.uniforms.uMid.value.lerp(preset.skyMid, moodLerp);
     sky.uniforms.uHorizon.value.lerp(preset.skyHorizon, moodLerp);
     sky.uniforms.uNadir.value.lerp(preset.skyNadir, moodLerp);
+    sky.uniforms.uRidgeFar.value.lerp(preset.ridgeFar, moodLerp);
+    sky.uniforms.uRidgeNear.value.lerp(preset.ridgeNear, moodLerp);
+    sky.uniforms.uMistColor.value.lerp(preset.mistColor, moodLerp);
+    sky.uniforms.uMistStrength.value = THREE.MathUtils.lerp(
+      sky.uniforms.uMistStrength.value,
+      preset.mistStrength,
+      moodLerp
+    );
     sky.uniforms.uSunGlowColor.value.lerp(preset.sunGlowColor, moodLerp);
     sky.uniforms.uSunGlowStrength.value = THREE.MathUtils.lerp(
       sky.uniforms.uSunGlowStrength.value,
@@ -745,6 +836,9 @@ export function buildAtmosphere(scene: THREE.Scene, mats: VillageMaterials): Atm
 
     currentWindowGlow = THREE.MathUtils.lerp(currentWindowGlow, preset.windowGlow, moodLerp);
     mats.setWindowGlow(currentWindowGlow);
+
+    currentLanternGlow = THREE.MathUtils.lerp(currentLanternGlow, preset.lanternGlow, moodLerp);
+    mats.lanternGlow.emissiveIntensity = currentLanternGlow;
 
     currentLampFactor = THREE.MathUtils.lerp(currentLampFactor, preset.lampFactor, moodLerp);
 
