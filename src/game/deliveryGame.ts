@@ -28,6 +28,7 @@ const BOOST_POINTS = 50;
 const BUMP_COOLDOWN_SEC = 0.45;
 const BASE_MAX_SPEED = 7.8;
 const STATE_EMIT_INTERVAL = 1 / 18;
+const TRACK_STAMP_SPACING = 0.28;
 
 const START_POSITION = new THREE.Vector3(0, 0, 3.8);
 const START_HEADING = Math.PI * 0.5; // Facing east (+X)
@@ -85,42 +86,6 @@ function createRadialGlowTexture(innerHex: string, midHex: string): THREE.Canvas
   return tex;
 }
 
-function createRibbonGradientTexture(): THREE.CanvasTexture {
-  const width = 128;
-  const height = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    // Soft vertical fade + delicate diagonal golden-sugar shimmer stripes
-    const vGrad = ctx.createLinearGradient(0, height, 0, 0);
-    vGrad.addColorStop(0.0, 'rgba(255, 212, 118, 0.0)');
-    vGrad.addColorStop(0.12, 'rgba(255, 216, 128, 0.72)');
-    vGrad.addColorStop(0.55, 'rgba(255, 206, 112, 0.36)');
-    vGrad.addColorStop(0.85, 'rgba(255, 224, 156, 0.12)');
-    vGrad.addColorStop(1.0, 'rgba(255, 236, 190, 0.0)');
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.strokeStyle = 'rgba(255, 248, 222, 0.52)';
-    ctx.lineWidth = 8;
-    for (let i = -2; i < 6; i++) {
-      ctx.beginPath();
-      ctx.moveTo(i * 32, height);
-      ctx.lineTo(i * 32 + 96, 0);
-      ctx.stroke();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 interface PorchBeacon {
   root: THREE.Group;
   light: THREE.PointLight;
@@ -130,8 +95,10 @@ interface PorchBeacon {
 }
 
 /**
- * Unmistakable animated porch delivery beacon: dual counter-rotating golden sugar-rings,
- * warm snow halo, rising translucent golden light ribbon, and bobbing oversized steaming cocoa mug.
+ * Sculptural, velvety golden-amber porch delivery marker:
+ * radial & Fresnel-feathered golden shimmer beam (mathematically free of hard edges),
+ * crisp concentric filigree honey-gold ground rings, warm snow sheen,
+ * bobbing steaming hot-cocoa mug, and modest warm honey point light.
  */
 function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
   const geometries: THREE.BufferGeometry[] = [];
@@ -141,149 +108,226 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
   const root = new THREE.Group();
   root.name = 'deliveryPorchBeacon';
 
-  // Warm snow ground glow disc
+  // Soft golden snow sheen disc (normal blending so wafer tiles underneath never blow out to white)
   const groundTex = createRadialGlowTexture(
-    'rgba(255, 210, 110, 0.56)',
-    'rgba(255, 174, 62, 0.18)'
+    'rgba(245, 184, 65, 0.30)',
+    'rgba(218, 146, 36, 0.11)'
   );
   textures.push(groundTex);
   const groundMat = new THREE.MeshBasicMaterial({
     map: groundTex,
     transparent: true,
+    opacity: 0.85,
     depthWrite: false,
-    blending: THREE.AdditiveBlending
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
   });
   materials.push(groundMat);
-  const groundGeo = new THREE.CircleGeometry(2.15, 32);
+  const groundGeo = new THREE.CircleGeometry(1.92, 36);
   groundGeo.rotateX(-Math.PI * 0.5);
   geometries.push(groundGeo);
   const groundGlow = new THREE.Mesh(groundGeo, groundMat);
-  groundGlow.position.y = 0.04;
+  groundGlow.position.y = 0.036;
   root.add(groundGlow);
 
-  // Shared radiant golden sugar-ring material
-  const goldRingMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#ffd470'),
-    emissive: new THREE.Color('#ffaa38'),
-    emissiveIntensity: 1.45,
-    roughness: 0.22,
-    metalness: 0.35
+  // Warm honey-gold filigree ring materials (opacity <= 0.65, honey-gold #f5b841, never flat white)
+  const outerGoldMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#f5b841'),
+    emissive: new THREE.Color('#cc8018'),
+    emissiveIntensity: 0.55,
+    roughness: 0.28,
+    metalness: 0.45,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false
   });
-  materials.push(goldRingMat);
+  materials.push(outerGoldMat);
 
-  // Outer rotating sugar-ring with orbiting golden pearls
+  const innerGoldMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#f5b841'),
+    emissive: new THREE.Color('#d99020'),
+    emissiveIntensity: 0.62,
+    roughness: 0.25,
+    metalness: 0.5,
+    transparent: true,
+    opacity: 0.58,
+    depthWrite: false
+  });
+  materials.push(innerGoldMat);
+
+  const filigreeAccentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#f5b841'),
+    emissive: new THREE.Color('#e09a28'),
+    emissiveIntensity: 0.68,
+    roughness: 0.24,
+    metalness: 0.42,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false
+  });
+  materials.push(filigreeAccentMat);
+
+  // Outer rotating concentric filigree ring with delicate companion hairline & diamond pips
   const outerRingGroup = new THREE.Group();
-  outerRingGroup.position.y = 0.07;
+  outerRingGroup.position.y = 0.058;
   root.add(outerRingGroup);
 
-  const outerTorusGeo = new THREE.TorusGeometry(1.58, 0.055, 10, 48);
+  const outerTorusGeo = new THREE.TorusGeometry(1.56, 0.036, 10, 56);
   outerTorusGeo.rotateX(Math.PI * 0.5);
   geometries.push(outerTorusGeo);
-  outerRingGroup.add(new THREE.Mesh(outerTorusGeo, goldRingMat));
+  outerRingGroup.add(new THREE.Mesh(outerTorusGeo, outerGoldMat));
 
-  const pearlGeo = new THREE.OctahedronGeometry(0.09, 0);
+  const outerHairlineGeo = new THREE.TorusGeometry(1.42, 0.014, 8, 56);
+  outerHairlineGeo.rotateX(Math.PI * 0.5);
+  geometries.push(outerHairlineGeo);
+  outerRingGroup.add(new THREE.Mesh(outerHairlineGeo, innerGoldMat));
+
+  const pearlGeo = new THREE.OctahedronGeometry(0.068, 0);
   geometries.push(pearlGeo);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const pearl = new THREE.Mesh(pearlGeo, mats.lanternGlow);
-    pearl.position.set(Math.cos(a) * 1.58, 0.05, Math.sin(a) * 1.58);
+    const pearl = new THREE.Mesh(pearlGeo, filigreeAccentMat);
+    pearl.position.set(Math.cos(a) * 1.56, 0.032, Math.sin(a) * 1.56);
+    pearl.scale.set(0.95, 1.15, 0.95);
     outerRingGroup.add(pearl);
   }
 
-  // Inner counter-rotating sugar-ring
+  // Inner counter-rotating concentric filigree ring
   const innerRingGroup = new THREE.Group();
-  innerRingGroup.position.y = 0.11;
+  innerRingGroup.position.y = 0.082;
   root.add(innerRingGroup);
 
-  const innerTorusGeo = new THREE.TorusGeometry(1.06, 0.048, 10, 36);
+  const innerTorusGeo = new THREE.TorusGeometry(1.04, 0.03, 10, 44);
   innerTorusGeo.rotateX(Math.PI * 0.5);
   geometries.push(innerTorusGeo);
-  innerRingGroup.add(new THREE.Mesh(innerTorusGeo, mats.lanternGlow));
+  innerRingGroup.add(new THREE.Mesh(innerTorusGeo, innerGoldMat));
+
+  const innerHairlineGeo = new THREE.TorusGeometry(0.92, 0.012, 8, 44);
+  innerHairlineGeo.rotateX(Math.PI * 0.5);
+  geometries.push(innerHairlineGeo);
+  innerRingGroup.add(new THREE.Mesh(innerHairlineGeo, outerGoldMat));
 
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    const pearl = new THREE.Mesh(pearlGeo, goldRingMat);
-    pearl.scale.setScalar(0.75);
-    pearl.position.set(Math.cos(a) * 1.06, 0.04, Math.sin(a) * 1.06);
+    const pearl = new THREE.Mesh(pearlGeo, outerGoldMat);
+    pearl.scale.setScalar(0.72);
+    pearl.position.set(Math.cos(a) * 1.04, 0.026, Math.sin(a) * 1.04);
     innerRingGroup.add(pearl);
   }
 
-  // Rising vertical golden light ribbon
-  const ribbonTex = createRibbonGradientTexture();
-  textures.push(ribbonTex);
-  const ribbonMat = new THREE.MeshBasicMaterial({
-    map: ribbonTex,
-    transparent: true,
-    opacity: 0.72,
+  // Velvety Fresnel- & vertically-feathered golden light column (mathematically impossible to show hard edges)
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.48 },
+      uColorLow: { value: new THREE.Color('#f5b841') },
+      uColorHigh: { value: new THREE.Color('#ffd980') }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform vec3 uColorLow;
+      uniform vec3 uColorHigh;
+
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // Smooth fade to 0.0 at both bottom and top
+        float bottomFade = smoothstep(0.0, 0.16, vUv.y);
+        float topFade = smoothstep(1.0, 0.18, vUv.y);
+        float verticalFade = bottomFade * topFade;
+
+        // Smooth Fresnel fade to 0.0 along grazing silhouette edges
+        float ndotv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
+        float fresnel = pow(ndotv, 1.6);
+
+        // Gentle rising golden shimmer bands & soft fluted velvet sheen
+        float shimmerWave = sin(
+          (vUv.y * 4.2 - uTime * 0.85) * 6.28318 +
+          sin(vUv.x * 12.56637 + uTime * 0.6) * 0.8
+        );
+        float shimmer = 0.72 + 0.28 * shimmerWave;
+        float silkRibs = 0.86 + 0.14 * sin(vUv.x * 25.13274 - uTime * 0.75);
+
+        float alpha = verticalFade * fresnel * shimmer * silkRibs * uOpacity;
+        if (alpha < 0.002) discard;
+
+        vec3 col = mix(uColorLow, uColorHigh, vUv.y * 0.65);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
     side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending
-  });
-  materials.push(ribbonMat);
-
-  const ribbonGeo = new THREE.CylinderGeometry(0.68, 1.05, 5.2, 28, 1, true);
-  geometries.push(ribbonGeo);
-  const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
-  ribbonMesh.position.y = 2.62;
-  root.add(ribbonMesh);
-
-  // Slender inner spiraling golden sugar-ribbon filament
-  const helixPts: THREE.Vector3[] = [];
-  const helixSteps = 44;
-  for (let i = 0; i <= helixSteps; i++) {
-    const t = i / helixSteps;
-    const ang = t * Math.PI * 4.5;
-    const rad = 0.92 * (1 - t * 0.48);
-    helixPts.push(new THREE.Vector3(Math.cos(ang) * rad, 0.18 + t * 3.8, Math.sin(ang) * rad));
-  }
-  const helixCurve = new THREE.CatmullRomCurve3(helixPts);
-  const helixGeo = new THREE.TubeGeometry(helixCurve, 56, 0.032, 8, false);
-  geometries.push(helixGeo);
-  const helixMat = new THREE.MeshBasicMaterial({
-    color: 0xffe296,
     transparent: true,
-    opacity: 0.55,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   });
-  materials.push(helixMat);
-  const helixMesh = new THREE.Mesh(helixGeo, helixMat);
-  root.add(helixMesh);
+  materials.push(beamMat);
 
-  // Bobbing oversized steaming hot-cocoa mug icon above the porch
+  const beamGeo = new THREE.CylinderGeometry(0.58, 1.06, 4.3, 40, 1, true);
+  geometries.push(beamGeo);
+  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+  beamMesh.position.y = 2.18;
+  beamMesh.renderOrder = 3;
+  root.add(beamMesh);
+
+  // Refined bobbing hot-cocoa mug icon above the porch
   const mugGroup = new THREE.Group();
-  mugGroup.position.y = 1.65;
+  mugGroup.position.y = 1.62;
   root.add(mugGroup);
 
-  const mugBodyGeo = new THREE.CylinderGeometry(0.32, 0.27, 0.52, 22);
+  const mugBodyGeo = new THREE.CylinderGeometry(0.32, 0.27, 0.52, 24);
   geometries.push(mugBodyGeo);
   const mugBody = new THREE.Mesh(mugBodyGeo, mats.sleighRed);
   mugBody.castShadow = true;
   mugGroup.add(mugBody);
 
-  const mugRimGeo = new THREE.TorusGeometry(0.315, 0.045, 10, 24);
+  const mugRimGeo = new THREE.TorusGeometry(0.315, 0.044, 10, 26);
   mugRimGeo.rotateX(Math.PI * 0.5);
   geometries.push(mugRimGeo);
   const mugRim = new THREE.Mesh(mugRimGeo, mats.royalIcing);
   mugRim.position.y = 0.255;
   mugGroup.add(mugRim);
 
-  // Piped waist ribbon on oversized beacon mug
-  const mugBandGeo = new THREE.TorusGeometry(0.3, 0.028, 8, 24);
+  // Warm burnished honey-gold waist ribbon on the beacon mug
+  const mugBandMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#f5b841'),
+    emissive: new THREE.Color('#b87014'),
+    emissiveIntensity: 0.42,
+    roughness: 0.26,
+    metalness: 0.58
+  });
+  materials.push(mugBandMat);
+  const mugBandGeo = new THREE.TorusGeometry(0.3, 0.026, 8, 24);
   mugBandGeo.rotateX(Math.PI * 0.5);
   geometries.push(mugBandGeo);
-  const mugBand = new THREE.Mesh(mugBandGeo, mats.lanternGlow);
+  const mugBand = new THREE.Mesh(mugBandGeo, mugBandMat);
   mugBand.position.y = -0.02;
   mugGroup.add(mugBand);
 
-  const mugHandleGeo = new THREE.TorusGeometry(0.16, 0.044, 10, 18, Math.PI * 1.15);
+  const mugHandleGeo = new THREE.TorusGeometry(0.16, 0.042, 10, 18, Math.PI * 1.15);
   geometries.push(mugHandleGeo);
   const mugHandle = new THREE.Mesh(mugHandleGeo, mats.royalIcing);
   mugHandle.rotation.z = -Math.PI * 0.56;
   mugHandle.position.set(0.31, 0.0, 0);
   mugGroup.add(mugHandle);
 
-  const cocoaGeo = new THREE.CircleGeometry(0.285, 20);
+  const cocoaGeo = new THREE.CircleGeometry(0.285, 22);
   cocoaGeo.rotateX(-Math.PI * 0.5);
   geometries.push(cocoaGeo);
   const cocoaTop = new THREE.Mesh(cocoaGeo, mats.chocolateDark);
@@ -307,25 +351,26 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
     mugGroup.add(m);
   }
 
-  // Rising steam wisps from oversized beacon mug
-  const steamMat = new THREE.MeshBasicMaterial({
-    color: 0xfff8e8,
-    transparent: true,
-    opacity: 0.55,
-    depthWrite: false
-  });
-  materials.push(steamMat);
-  const steamGeo = new THREE.SphereGeometry(0.09, 10, 8);
+  // Delicate rising translucent steam wisps curling above the hot-cocoa mug
+  const steamGeo = new THREE.SphereGeometry(0.082, 10, 8);
   geometries.push(steamGeo);
-  const steamMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
-    const sm = new THREE.Mesh(steamGeo, steamMat);
+  const steamWisps: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
+  for (let i = 0; i < 4; i++) {
+    const wispMat = new THREE.MeshBasicMaterial({
+      color: 0xfff4e0,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false
+    });
+    materials.push(wispMat);
+    const sm = new THREE.Mesh(steamGeo, wispMat);
     mugGroup.add(sm);
-    steamMeshes.push(sm);
+    steamWisps.push({ mesh: sm, mat: wispMat });
   }
 
-  const light = new THREE.PointLight(0xffcb6e, 1.9, 7.5, 2);
-  light.position.set(0, 1.4, 0);
+  // Modest warm honey point light — warms the snow without blowing out wafer tiles underneath
+  const light = new THREE.PointLight(0xffbe55, 0.95, 5.5, 2);
+  light.position.set(0, 1.35, 0);
   root.add(light);
 
   let isVisible = false;
@@ -335,35 +380,35 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
   const update = (elapsed: number): void => {
     if (!isVisible) return;
 
-    outerRingGroup.rotation.y = elapsed * 0.95;
-    innerRingGroup.rotation.y = -elapsed * 1.45;
+    outerRingGroup.rotation.y = elapsed * 0.72;
+    innerRingGroup.rotation.y = -elapsed * 1.12;
 
-    const pulse = 1 + Math.sin(elapsed * 3.4) * 0.07;
+    const pulse = 1 + Math.sin(elapsed * 2.8) * 0.045;
     outerRingGroup.scale.setScalar(pulse);
-    groundGlow.scale.setScalar(0.95 + Math.sin(elapsed * 3.4) * 0.1);
+    groundGlow.scale.setScalar(0.97 + Math.sin(elapsed * 2.8) * 0.05);
 
-    ribbonMesh.rotation.y = elapsed * 0.65;
-    ribbonTex.offset.x = (elapsed * 0.18) % 1;
-    ribbonMat.opacity = 0.38 + Math.sin(elapsed * 2.8) * 0.08;
+    beamMat.uniforms.uTime.value = elapsed;
+    beamMat.uniforms.uOpacity.value = 0.48 + Math.sin(elapsed * 2.4) * 0.06;
 
-    helixMesh.rotation.y = -elapsed * 1.1;
+    mugGroup.position.y = 1.58 + Math.sin(elapsed * 2.6) * 0.16;
+    mugGroup.rotation.y = elapsed * 1.05;
+    mugGroup.rotation.z = Math.sin(elapsed * 2.0) * 0.065;
 
-    mugGroup.position.y = 1.62 + Math.sin(elapsed * 2.8) * 0.19;
-    mugGroup.rotation.y = elapsed * 1.15;
-    mugGroup.rotation.z = Math.sin(elapsed * 2.1) * 0.08;
-
-    for (let i = 0; i < steamMeshes.length; i++) {
-      const t = (elapsed * 0.65 + i / steamMeshes.length) % 1;
-      const sm = steamMeshes[i];
+    for (let i = 0; i < steamWisps.length; i++) {
+      const t = (elapsed * 0.58 + i / steamWisps.length) % 1;
+      const { mesh: sm, mat } = steamWisps[i];
       sm.position.set(
-        Math.sin(elapsed * 2.6 + i * 2.1) * 0.11 * t,
-        0.38 + t * 0.85,
-        Math.cos(elapsed * 2.1 + i * 1.7) * 0.09 * t
+        Math.sin(elapsed * 2.4 + i * 1.85) * 0.11 * t,
+        0.36 + t * 0.92,
+        Math.cos(elapsed * 1.9 + i * 1.55) * 0.09 * t
       );
-      sm.scale.setScalar(Math.max(0.001, Math.sin(t * Math.PI) * (0.7 + t * 0.85)));
+      const envelope = Math.sin(t * Math.PI);
+      const sc = Math.max(0.001, envelope * (0.55 + t * 0.95));
+      sm.scale.set(sc * 0.92, sc * 1.18, sc * 0.92);
+      mat.opacity = envelope * 0.34;
     }
 
-    light.intensity = 1.25 + Math.sin(elapsed * 4.2) * 0.22;
+    light.intensity = 0.95 + Math.sin(elapsed * 3.4) * 0.08;
   };
 
   const setVisible = (visible: boolean): void => {
@@ -541,6 +586,8 @@ export function createDeliveryGame(
   let activeTarget: DeliveryTarget | null = null;
   let boostRemaining = 0;
   let isNewHighScore = false;
+  let challengeScore: number | null = null;
+  let challengerName: string | null = null;
   let targetScreenPos: GameSnapshot['targetScreenPos'] = null;
 
   let playElapsed = 0;
@@ -550,9 +597,11 @@ export function createDeliveryGame(
   let sleighPopProgress = 1;
   let trailAccumulator = 0;
   let emitAccumulator = 0;
+  let hasLastTrackPos = false;
 
   // Physics state
   const sleighPos = START_POSITION.clone();
+  const lastTrackPos = START_POSITION.clone();
   const sleighVel = new THREE.Vector3();
   let heading = START_HEADING;
   let speed = 0;
@@ -657,8 +706,43 @@ export function createDeliveryGame(
     activeTargetId: activeTarget ? activeTarget.landmarkId : null,
     boostRemaining,
     isNewHighScore,
+    challengeScore,
+    challengerName,
+    challengeBeaten:
+      challengeScore !== null && challengeScore > 0 && score >= challengeScore,
     targetScreenPos: targetScreenPos ? { ...targetScreenPos } : null
   });
+
+  const maybeStampSnowTracks = (): void => {
+    if (!hasLastTrackPos) {
+      lastTrackPos.copy(sleighPos);
+      hasLastTrackPos = true;
+      return;
+    }
+
+    const dx = sleighPos.x - lastTrackPos.x;
+    const dz = sleighPos.z - lastTrackPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < TRACK_STAMP_SPACING) return;
+
+    const steps = Math.min(4, Math.floor(dist / TRACK_STAMP_SPACING));
+    const stepFrac = TRACK_STAMP_SPACING / dist;
+    const rearOffsetX = -Math.sin(heading) * 0.14;
+    const rearOffsetZ = -Math.cos(heading) * 0.14;
+
+    for (let s = 1; s <= steps; s++) {
+      const f = s * stepFrac;
+      const sx = lastTrackPos.x + dx * f;
+      const sz = lastTrackPos.z + dz * f;
+      particles.emitSleighTrack(sx + rearOffsetX, sz + rearOffsetZ, heading);
+    }
+
+    lastTrackPos.set(
+      lastTrackPos.x + dx * steps * stepFrac,
+      0,
+      lastTrackPos.z + dz * steps * stepFrac
+    );
+  };
 
   const emitState = (): void => {
     emitAccumulator = 0;
@@ -773,6 +857,8 @@ export function createDeliveryGame(
     pointerTarget = null;
 
     sleighPos.copy(START_POSITION);
+    lastTrackPos.copy(START_POSITION);
+    hasLastTrackPos = true;
     sleighVel.set(0, 0, 0);
     heading = START_HEADING;
     speed = 0;
@@ -808,6 +894,7 @@ export function createDeliveryGame(
     sleighVel.set(0, 0, 0);
     speed = 0;
     turnRate = 0;
+    hasLastTrackPos = false;
 
     beacon.setVisible(false);
     sleigh.lanternLight.intensity = 0;
@@ -915,6 +1002,7 @@ export function createDeliveryGame(
       sleighVel.multiplyScalar(coastDamp);
       sleighPos.addScaledVector(sleighVel, safeDt);
       resolveCollisions();
+      maybeStampSnowTracks();
       speed = Math.hypot(sleighVel.x, sleighVel.z);
       turnRate *= coastDamp;
 
@@ -1059,6 +1147,9 @@ export function createDeliveryGame(
       bumpBounce
     });
 
+    // Stamp persistent fading twin snow runner tracks every ~0.28 units of travel
+    maybeStampSnowTracks();
+
     // Ensure world matrices are fresh before reading runner tip world positions
     sleigh.root.updateMatrixWorld(true);
 
@@ -1177,6 +1268,21 @@ export function createDeliveryGame(
     }
   };
 
+  const setChallengeTarget = (
+    targetScore: number | null,
+    challenger: string | null = null
+  ): void => {
+    if (typeof targetScore === 'number' && Number.isFinite(targetScore) && targetScore > 0) {
+      challengeScore = Math.floor(targetScore);
+      const trimmed = typeof challenger === 'string' ? challenger.trim() : '';
+      challengerName = trimmed.length > 0 ? trimmed : null;
+    } else {
+      challengeScore = null;
+      challengerName = null;
+    }
+    emitState();
+  };
+
   const dispose = (): void => {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
@@ -1199,6 +1305,7 @@ export function createDeliveryGame(
     getSleighTransform,
     getSnapshot,
     setPointerTarget,
+    setChallengeTarget,
     dispose
   };
 }

@@ -19,6 +19,12 @@ interface ParticleSlot {
   color: THREE.Color;
 }
 
+interface TrackSlot {
+  active: boolean;
+  age: number;
+  maxAge: number;
+}
+
 export interface DeliveryParticles {
   emitSnowSpray: (
     pos: THREE.Vector3,
@@ -26,12 +32,74 @@ export interface DeliveryParticles {
     intensity: number,
     boosted: boolean
   ) => void;
+  emitSleighTrack: (x: number, z: number, heading: number) => void;
   emitDeliveryBurst: (pos: THREE.Vector3, combo: number) => void;
   emitBoostBurst: (pos: THREE.Vector3) => void;
   emitBumpPuff: (pos: THREE.Vector3) => void;
   update: (dt: number) => void;
   clear: () => void;
   dispose: () => void;
+}
+
+/**
+ * Generates a seamless twin-groove pressed snow runner track decal texture.
+ * Red channel encodes subtle raised snow-lip highlight; alpha encodes groove & lip density
+ * feathered smoothly at front and back so consecutive stamps overlap seamlessly.
+ */
+function createSnowTrackTexture(): THREE.CanvasTexture {
+  const width = 128;
+  const height = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(width, height);
+    const data = img.data;
+    // Runner positions at +/-0.34 across 1.04 wide quad -> u = 0.173 and u = 0.827
+    const runnerCenters = [0.173, 0.827];
+
+    for (let py = 0; py < height; py++) {
+      const v = py / (height - 1);
+      // Smooth longitudinal taper at both ends for seamless curved strip overlap
+      const vFade = Math.pow(Math.sin(v * Math.PI), 0.72);
+
+      for (let px = 0; px < width; px++) {
+        const u = px / (width - 1);
+        let groove = 0;
+        let ridge = 0;
+
+        for (let r = 0; r < runnerCenters.length; r++) {
+          const du = Math.abs(u - runnerCenters[r]);
+          // Crisp pressed-snow groove core
+          const g = Math.exp(-Math.pow(du / 0.042, 2));
+          groove = Math.max(groove, g);
+          // Delicate displaced-snow outer rim highlight beside each groove
+          const rimDist = Math.abs(du - 0.056);
+          const rim = Math.exp(-Math.pow(rimDist / 0.018, 2)) * 0.42;
+          ridge = Math.max(ridge, rim);
+        }
+
+        const grooveAlpha = groove * 0.86;
+        const ridgeAlpha = ridge * 0.32;
+        const totalAlpha = Math.min(1, (grooveAlpha + ridgeAlpha) * vFade);
+        const ridgeMix = totalAlpha > 1e-4 ? Math.min(1, (ridgeAlpha * vFade) / totalAlpha) : 0;
+
+        const idx = (py * width + px) * 4;
+        const rByte = Math.round(ridgeMix * 255);
+        data[idx] = rByte;
+        data[idx + 1] = rByte;
+        data[idx + 2] = rByte;
+        data[idx + 3] = Math.round(totalAlpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createPool(count: number): ParticleSlot[] {
@@ -66,11 +134,21 @@ function createPool(count: number): ParticleSlot[] {
 export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
   const SNOW_MAX = 200;
   const SPARKLE_MAX = 240;
+  const TRACK_MAX = 180;
+  const TRACK_LIFETIME = 11.0;
+  const TRACK_BASE_OPACITY = 0.68;
+  // Seated cleanly above snow (0.0) & wafer plaza bevel (0.026) while tucked under runner tubes & contact shadow
+  const TRACK_Y = 0.028;
 
   const snowPool = createPool(SNOW_MAX);
   const sparklePool = createPool(SPARKLE_MAX);
+  const trackPool: TrackSlot[] = [];
+  for (let i = 0; i < TRACK_MAX; i++) {
+    trackPool.push({ active: false, age: 0, maxAge: TRACK_LIFETIME });
+  }
   let snowCursor = 0;
   let sparkleCursor = 0;
+  let trackCursor = 0;
 
   const snowGeo = new THREE.IcosahedronGeometry(1, 1);
   const snowMat = new THREE.MeshStandardMaterial({
@@ -95,8 +173,61 @@ export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
   sparkleMesh.frustumCulled = false;
   sparkleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
+  // Pooled twin snow runner tracks (180-stamp InstancedMesh ring buffer with smooth per-instance fade)
+  const trackGeo = new THREE.PlaneGeometry(1.04, 0.44);
+  trackGeo.rotateX(-Math.PI * 0.5);
+  const trackOpacities = new Float32Array(TRACK_MAX);
+  const trackOpacityAttr = new THREE.InstancedBufferAttribute(trackOpacities, 1);
+  trackOpacityAttr.setUsage(THREE.DynamicDrawUsage);
+  trackGeo.setAttribute('aOpacity', trackOpacityAttr);
+
+  const trackTex = createSnowTrackTexture();
+  const trackMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTrackMap: { value: trackTex },
+      uGrooveColor: { value: new THREE.Color('#6a82a8') },
+      uRidgeColor: { value: new THREE.Color('#eef4fc') }
+    },
+    vertexShader: /* glsl */ `
+      attribute float aOpacity;
+      varying vec2 vUv;
+      varying float vOpacity;
+      void main() {
+        vUv = uv;
+        vOpacity = aOpacity;
+        vec4 worldPos = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTrackMap;
+      uniform vec3 uGrooveColor;
+      uniform vec3 uRidgeColor;
+      varying vec2 vUv;
+      varying float vOpacity;
+      void main() {
+        vec4 tex = texture2D(uTrackMap, vUv);
+        float alpha = tex.a * vOpacity;
+        if (alpha < 0.004) discard;
+        vec3 col = mix(uGrooveColor, uRidgeColor, tex.r);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  const trackMesh = new THREE.InstancedMesh(trackGeo, trackMat, TRACK_MAX);
+  trackMesh.name = 'sleighSnowRunnerTracks';
+  trackMesh.frustumCulled = false;
+  trackMesh.renderOrder = 1;
+  trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
   const group = new THREE.Group();
   group.name = 'deliveryParticlesGroup';
+  group.add(trackMesh);
   group.add(snowMesh);
   group.add(sparkleMesh);
   scene.add(group);
@@ -115,6 +246,12 @@ export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
   };
   initHidden(snowMesh, SNOW_MAX);
   initHidden(sparkleMesh, SPARKLE_MAX);
+  for (let i = 0; i < TRACK_MAX; i++) {
+    trackMesh.setMatrixAt(i, hiddenMatrix);
+    trackOpacities[i] = 0;
+  }
+  trackMesh.instanceMatrix.needsUpdate = true;
+  trackOpacityAttr.needsUpdate = true;
 
   const nextSnowSlot = (): ParticleSlot => {
     const slot = snowPool[snowCursor];
@@ -338,10 +475,65 @@ export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
     }
   };
 
+  const emitSleighTrack = (x: number, z: number, heading: number): void => {
+    const idx = trackCursor;
+    trackCursor = (trackCursor + 1) % TRACK_MAX;
+
+    const slot = trackPool[idx];
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = TRACK_LIFETIME;
+
+    dummy.position.set(x, TRACK_Y, z);
+    dummy.rotation.set(0, heading, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    trackMesh.setMatrixAt(idx, dummy.matrix);
+    trackOpacities[idx] = TRACK_BASE_OPACITY;
+
+    trackMesh.instanceMatrix.needsUpdate = true;
+    trackOpacityAttr.needsUpdate = true;
+  };
+
+  const stepTracks = (dt: number): void => {
+    let matrixDirty = false;
+    let opacityDirty = false;
+
+    for (let i = 0; i < TRACK_MAX; i++) {
+      const tSlot = trackPool[i];
+      if (!tSlot.active) continue;
+
+      tSlot.age += dt;
+      if (tSlot.age >= tSlot.maxAge) {
+        tSlot.active = false;
+        trackOpacities[i] = 0;
+        trackMesh.setMatrixAt(i, hiddenMatrix);
+        matrixDirty = true;
+        opacityDirty = true;
+        continue;
+      }
+
+      const norm = tSlot.age / tSlot.maxAge;
+      // Hold crisp for the first ~30% of lifetime, then gently smooth-fade into fresh snow
+      const fadeT = norm <= 0.3 ? 0 : (norm - 0.3) / 0.7;
+      const smoothFade = 1 - fadeT * fadeT * (3 - 2 * fadeT);
+      trackOpacities[i] = TRACK_BASE_OPACITY * smoothFade;
+      opacityDirty = true;
+    }
+
+    if (matrixDirty) {
+      trackMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (opacityDirty) {
+      trackOpacityAttr.needsUpdate = true;
+    }
+  };
+
   const update = (dt: number): void => {
     const safeDt = Math.min(dt, 0.05);
     stepPool(snowPool, snowMesh, safeDt, false);
     stepPool(sparklePool, sparkleMesh, safeDt, true);
+    stepTracks(safeDt);
   };
 
   const clear = (): void => {
@@ -353,8 +545,16 @@ export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
       sparklePool[i].active = false;
       sparkleMesh.setMatrixAt(i, hiddenMatrix);
     }
+    for (let i = 0; i < TRACK_MAX; i++) {
+      trackPool[i].active = false;
+      trackOpacities[i] = 0;
+      trackMesh.setMatrixAt(i, hiddenMatrix);
+    }
+    trackCursor = 0;
     snowMesh.instanceMatrix.needsUpdate = true;
     sparkleMesh.instanceMatrix.needsUpdate = true;
+    trackMesh.instanceMatrix.needsUpdate = true;
+    trackOpacityAttr.needsUpdate = true;
   };
 
   const dispose = (): void => {
@@ -363,10 +563,14 @@ export function createDeliveryParticles(scene: THREE.Scene): DeliveryParticles {
     snowMat.dispose();
     sparkleGeo.dispose();
     sparkleMat.dispose();
+    trackGeo.dispose();
+    trackMat.dispose();
+    trackTex.dispose();
   };
 
   return {
     emitSnowSpray,
+    emitSleighTrack,
     emitDeliveryBurst,
     emitBoostBurst,
     emitBumpPuff,

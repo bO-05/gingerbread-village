@@ -199,6 +199,56 @@ function buildCocoaMug(
 }
 
 /**
+ * Creates a soft radial contact shadow texture shaped to the sleigh's runner & hull footprint.
+ */
+function createSleighContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+
+    // Broad soft ambient occlusion under sleigh hull
+    const outerGrad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.5,
+      size * 0.06,
+      size * 0.5,
+      size * 0.5,
+      size * 0.48
+    );
+    outerGrad.addColorStop(0.0, 'rgba(20, 26, 46, 0.54)');
+    outerGrad.addColorStop(0.42, 'rgba(22, 28, 50, 0.34)');
+    outerGrad.addColorStop(0.75, 'rgba(24, 32, 56, 0.12)');
+    outerGrad.addColorStop(1.0, 'rgba(24, 32, 56, 0.0)');
+    ctx.fillStyle = outerGrad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle darker contact strips right beneath left & right peppermint runners
+    for (const rx of [size * 0.24, size * 0.76]) {
+      ctx.save();
+      ctx.translate(rx, size * 0.5);
+      ctx.scale(0.32, 1.0);
+      const runnerGrad = ctx.createRadialGradient(0, 0, size * 0.02, 0, 0, size * 0.42);
+      runnerGrad.addColorStop(0.0, 'rgba(14, 18, 34, 0.36)');
+      runnerGrad.addColorStop(0.6, 'rgba(18, 24, 42, 0.14)');
+      runnerGrad.addColorStop(1.0, 'rgba(18, 24, 42, 0.0)');
+      ctx.fillStyle = runnerGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Handcrafted gingerbread delivery sleigh (~1.35 long, ~0.85 wide) with peppermint runners,
  * royal icing rail piping, glowing brass nose-lantern, iced courier baker with fluttering scarf,
  * and 3 steaming hot cocoa mugs in the rear cargo rack.
@@ -207,12 +257,36 @@ function buildCocoaMug(
 export function createSleighModel(mats: VillageMaterials): SleighModel {
   const geometries: THREE.BufferGeometry[] = [];
   const localMaterials: THREE.Material[] = [];
+  const localTextures: THREE.Texture[] = [];
 
   const root = new THREE.Group();
   root.name = 'gingerbreadDeliverySleigh';
 
   const popGroup = new THREE.Group();
   root.add(popGroup);
+
+  // Soft radial contact shadow anchored to ground beneath runners so sleigh feels weighted in snow
+  const contactShadowTex = createSleighContactShadowTexture();
+  localTextures.push(contactShadowTex);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  localMaterials.push(contactShadowMat);
+  const contactShadowGeo = new THREE.PlaneGeometry(1.36, 1.76);
+  contactShadowGeo.rotateX(-Math.PI * 0.5);
+  geometries.push(contactShadowGeo);
+  const contactShadowMesh = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadowMesh.name = 'sleighContactShadow';
+  // Seated cleanly above snow (0.0) & wafer plaza bevel (0.026) while tucked under runner tubes (y = 0.036)
+  contactShadowMesh.position.set(0, 0.03, 0.02);
+  contactShadowMesh.renderOrder = 2;
+  popGroup.add(contactShadowMesh);
 
   const bodyPivot = new THREE.Group();
   bodyPivot.position.y = 0.0;
@@ -728,10 +802,17 @@ export function createSleighModel(mats: VillageMaterials): SleighModel {
 
     bodyPivot.rotation.z = smoothBank;
     bodyPivot.rotation.x = smoothPitch;
-    bodyPivot.position.y =
+    const liftY =
       Math.max(0, snowWave * 0.85) +
       Math.abs(smoothBank) * 0.06 +
       state.bumpBounce * 0.11;
+    bodyPivot.position.y = liftY;
+
+    // Grounded contact shadow subtly softens & widens when sleigh hops over snow bumps
+    const liftFade = THREE.MathUtils.clamp(1.0 - liftY * 1.6, 0.55, 1.0);
+    contactShadowMat.opacity = 0.88 * liftFade;
+    const shadowSpread = 1.0 + liftY * 0.45;
+    contactShadowMesh.scale.set(shadowSpread, 1, shadowSpread);
 
     // Courier leans cheerfully into the turn
     const targetHead = THREE.MathUtils.clamp(state.turnRate * 0.14, -0.38, 0.38);
@@ -789,6 +870,9 @@ export function createSleighModel(mats: VillageMaterials): SleighModel {
     }
     for (const m of localMaterials) {
       m.dispose();
+    }
+    for (const t of localTextures) {
+      t.dispose();
     }
   };
 
