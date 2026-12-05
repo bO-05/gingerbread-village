@@ -603,8 +603,8 @@ export function buildBakeryClocktower(mats: VillageMaterials): BuiltLandmark {
       subtitle: 'Hearth-baked spice loaves beneath a ticking peppermint clock',
       actionLabel: 'Stoke the Ovens',
       position: new THREE.Vector3(0, 0, -8.8),
-      cameraPosition: new THREE.Vector3(3.1, 4.9, 1.3),
-      cameraTarget: new THREE.Vector3(0.75, 2.75, -8.8),
+      cameraPosition: new THREE.Vector3(3.35, 5.2, 2.5),
+      cameraTarget: new THREE.Vector3(0.95, 2.85, -8.8),
       object: root,
       interactiveMeshes,
       chimney: chimneyWorldPos

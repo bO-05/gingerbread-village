@@ -3,10 +3,21 @@ import './ui/styles.css';
 import { createVillageMaterials } from './scene/materials';
 import { buildVillageEnvironment } from './scene/environment';
 import { buildVillageLandmarks } from './scene/buildings';
+import { createPostProcessing } from './scene/postProcessing';
 import { createDeliveryGame } from './game/deliveryGame';
 import { createSoundEngine } from './audio/soundEngine';
 import { createCameraDirector } from './scene/cameraDirector';
 import { mountVillageUI } from './ui/AppUI';
+import {
+  buildChallengeUrl,
+  buildShareUrl,
+  decodeVillageState,
+  sanitizePlaqueText
+} from './ui/shareState';
+import {
+  exportHolidayPostcard,
+  renderHolidayPostcardCanvas
+} from './ui/postcardExport';
 import type {
   AppMode,
   DecorKind,
@@ -45,10 +56,39 @@ const LANDMARK_SPARKLE_COLORS: Record<LandmarkId, number> = {
 
 const CLICK_DRAG_THRESHOLD_PX = 6;
 
+async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Fall through to legacy textarea fallback
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+  } catch {
+    // Never throw in restricted or headless browsers
+  }
+}
+
 interface VillageDebugAPI {
   setMood: (mood: VillageMood) => void;
   setMode: (mode: AppMode) => void;
   setSnow: (intensity: SnowIntensity) => void;
+  setPlaqueText: (text: string) => void;
+  setZenMode: (zen: boolean) => void;
+  renderPostcardDataUrl: (plaqueOverride?: string) => string;
   focusLandmark: (id: LandmarkId) => boolean;
   resetOverview: () => void;
   placeDecoration: (kind: DecorKind, x: number, z: number) => boolean;
@@ -61,6 +101,8 @@ interface VillageDebugAPI {
     mode: AppMode;
     mood: VillageMood;
     snow: SnowIntensity;
+    plaque: string;
+    zenMode: boolean;
     decorCount: number;
     selectedLandmarkId: LandmarkId | null;
     landmarkIds: LandmarkId[];
@@ -99,6 +141,7 @@ function bootstrapVillage(): void {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
+    preserveDrawingBuffer: true,
     powerPreference: 'high-performance'
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -106,7 +149,7 @@ function bootstrapVillage(): void {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -118,12 +161,14 @@ function bootstrapVillage(): void {
     260
   );
 
-  // --- 2. Build 6 Subsystems ---
+  // --- 2. Build Subsystems & Post-Processing ---
   const materials = createVillageMaterials();
   const environment = buildVillageEnvironment(scene, materials);
   const landmarks = buildVillageLandmarks(materials);
   scene.add(landmarks.group);
   environment.registerChimneys(landmarks.chimneys);
+
+  const postFX = createPostProcessing(renderer, scene, camera);
 
   const allObstacles = [...environment.obstacles, ...landmarks.obstacles];
 
@@ -134,6 +179,8 @@ function bootstrapVillage(): void {
   let currentMode: AppMode = 'explore';
   let currentMood: VillageMood = 'dusk';
   let currentSnow: SnowIntensity = 'flurry';
+  let currentPlaque = '';
+  let zenMode = false;
   let selectedDecorKind: DecorKind = 'gumdrop';
   let selectedLandmark: LandmarkInfo | null = null;
   let currentLandmarkGlow = MOOD_WINDOW_GLOW[currentMood];
@@ -141,6 +188,7 @@ function bootstrapVillage(): void {
   let audioUnlocked = false;
 
   landmarks.setMoodWindowGlow(currentLandmarkGlow);
+  postFX.setMoodBloom(currentMood);
 
   const landmarkById = new Map<LandmarkId, LandmarkInfo>();
   const interactiveMeshes: THREE.Object3D[] = [];
@@ -193,10 +241,11 @@ function bootstrapVillage(): void {
     }
   });
 
-  // --- 5. Mode & Mood Orchestration ---
+  // --- 5. Mode, Mood, Plaque & Zen Orchestration ---
   const applyMood = (mood: VillageMood, playClick = false): void => {
     currentMood = mood;
     environment.setMood(mood);
+    postFX.setMoodBloom(mood);
     ui.setMood(mood);
     if (playClick) sound.playUiClick();
   };
@@ -206,6 +255,14 @@ function bootstrapVillage(): void {
     environment.setSnowIntensity(intensity);
     ui.setSnow(intensity);
     if (playClick) sound.playUiClick();
+  };
+
+  const applyPlaqueText = (text: string, syncInput = true): void => {
+    currentPlaque = sanitizePlaqueText(text);
+    environment.setPlaqueText?.(currentPlaque);
+    if (syncInput) {
+      ui.setPlaqueText?.(currentPlaque);
+    }
   };
 
   const triggerLandmarkAction = (id: LandmarkId): boolean => {
@@ -222,6 +279,9 @@ function bootstrapVillage(): void {
   const focusLandmarkById = (id: LandmarkId): boolean => {
     const lm = landmarkById.get(id);
     if (!lm) return false;
+    if (zenMode) {
+      applyZenMode(false, false);
+    }
     if (currentMode === 'game') {
       applyMode('explore');
     }
@@ -238,6 +298,11 @@ function bootstrapVillage(): void {
   };
 
   const startDeliveryRun = (): void => {
+    if (zenMode) {
+      zenMode = false;
+      ui.setZenMode?.(false);
+      cameraDirector.setZenDrift?.(false);
+    }
     selectedLandmark = null;
     ui.showLandmark(null);
     ui.setHoverLabel(null);
@@ -253,6 +318,12 @@ function bootstrapVillage(): void {
     if (nextMode === 'game') {
       startDeliveryRun();
       return;
+    }
+
+    if (zenMode && nextMode !== 'explore') {
+      zenMode = false;
+      ui.setZenMode?.(false);
+      cameraDirector.setZenDrift?.(false);
     }
 
     const wasGame = currentMode === 'game';
@@ -273,6 +344,25 @@ function bootstrapVillage(): void {
 
     ui.setMode(nextMode);
     cameraDirector.setMode(nextMode);
+    if (playClick) sound.playUiClick();
+  };
+
+  const applyZenMode = (zen: boolean, playClick = false): void => {
+    const next = Boolean(zen);
+    zenMode = next;
+
+    if (next) {
+      if (currentMode !== 'explore') {
+        applyMode('explore', false);
+      }
+      selectedLandmark = null;
+      ui.showLandmark(null);
+      ui.setHoverLabel(null);
+      cameraDirector.resetOverview();
+    }
+
+    ui.setZenMode?.(next);
+    cameraDirector.setZenDrift?.(next);
     if (playClick) sound.playUiClick();
   };
 
@@ -339,6 +429,50 @@ function bootstrapVillage(): void {
       unlockAudioOnce();
       resetOverview();
       sound.playUiClick();
+    },
+    onPlaqueChange: (text) => {
+      applyPlaqueText(text, false);
+    },
+    onCopyShareLink: () => {
+      unlockAudioOnce();
+      const shareUrl = buildShareUrl({
+        mood: currentMood,
+        snow: currentSnow,
+        plaque: currentPlaque,
+        decorations: environment.exportDecorations?.() ?? []
+      });
+      try {
+        window.history.replaceState(null, '', shareUrl);
+      } catch {
+        // Ignore history restrictions in sandboxed iframes/file origins
+      }
+      void copyTextToClipboard(shareUrl);
+      sound.playUiClick();
+      ui.showToast('Village link copied! Anyone who opens it sees your village.');
+    },
+    onDownloadPostcard: () => {
+      unlockAudioOnce();
+      postFX.render();
+      exportHolidayPostcard(canvas, {
+        plaque: currentPlaque,
+        mood: currentMood,
+        decorCount: environment.getDecorationCount()
+      });
+      sound.playDecorPop();
+      ui.showToast('Holiday postcard saved!');
+    },
+    onCopyChallengeLink: (score, fromName) => {
+      unlockAudioOnce();
+      const challengeUrl = buildChallengeUrl(score, fromName);
+      void copyTextToClipboard(challengeUrl);
+      sound.playUiClick();
+      ui.showToast(
+        `Challenge link copied! Share it to see who beats ${score.toLocaleString()} pts.`
+      );
+    },
+    onZenChange: (zen) => {
+      unlockAudioOnce();
+      applyZenMode(zen, true);
     }
   });
 
@@ -347,6 +481,37 @@ function bootstrapVillage(): void {
   ui.setSnow(currentSnow);
   ui.setMuted(sound.isMuted());
   ui.setDecorCount(environment.getDecorationCount());
+
+  // --- 6b. Hydrate Shareable URL State on Boot ---
+  const hydratedState =
+    decodeVillageState(window.location.href) ??
+    decodeVillageState(`${window.location.search}${window.location.hash}`);
+
+  if (hydratedState) {
+    if (hydratedState.mood) {
+      applyMood(hydratedState.mood, false);
+    }
+    if (hydratedState.snow) {
+      applySnow(hydratedState.snow, false);
+    }
+    if (typeof hydratedState.plaque === 'string' && hydratedState.plaque.length > 0) {
+      applyPlaqueText(hydratedState.plaque, true);
+    }
+    if (Array.isArray(hydratedState.decorations) && hydratedState.decorations.length > 0) {
+      for (const item of hydratedState.decorations) {
+        environment.placeDecoration(item.kind, new THREE.Vector3(item.x, 0, item.z));
+      }
+      ui.setDecorCount(environment.getDecorationCount());
+    }
+    if (hydratedState.challenge) {
+      const { score, from } = hydratedState.challenge;
+      deliveryGame.setChallengeTarget?.(score, from);
+      ui.setChallengeBanner?.(score, from);
+      ui.showToast(
+        `Challenge from ${from}: Beat ${score.toLocaleString()} pts in Cocoa Delivery!`
+      );
+    }
+  }
 
   // --- 7. Pointer, Raycasting & Input Wiring ---
   const raycaster = new THREE.Raycaster();
@@ -428,6 +593,12 @@ function bootstrapVillage(): void {
       return;
     }
 
+    if (zenMode) {
+      canvas.style.cursor = pointerDownActive ? 'grabbing' : 'grab';
+      ui.setHoverLabel(null);
+      return;
+    }
+
     // Explore mode
     if (pointerDownActive) {
       const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
@@ -467,7 +638,7 @@ function bootstrapVillage(): void {
       return;
     }
 
-    if (currentMode === 'explore') {
+    if (currentMode === 'explore' && !zenMode) {
       const hitLandmark = raycastLandmark(e.clientX, e.clientY);
       if (hitLandmark) {
         selectedLandmark = hitLandmark;
@@ -509,6 +680,7 @@ function bootstrapVillage(): void {
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
+    postFX.setSize(w, h);
   };
   window.addEventListener('resize', onResize);
 
@@ -517,6 +689,17 @@ function bootstrapVillage(): void {
     setMood: (mood) => applyMood(mood, false),
     setMode: (mode) => applyMode(mode, false),
     setSnow: (intensity) => applySnow(intensity, false),
+    setPlaqueText: (text) => applyPlaqueText(text, true),
+    setZenMode: (zen) => applyZenMode(zen, false),
+    renderPostcardDataUrl: (plaqueOverride?: string) => {
+      postFX.render();
+      const postcard = renderHolidayPostcardCanvas(canvas, {
+        plaque: plaqueOverride !== undefined ? sanitizePlaqueText(plaqueOverride) : currentPlaque,
+        mood: currentMood,
+        decorCount: environment.getDecorationCount()
+      });
+      return postcard.toDataURL('image/png');
+    },
     focusLandmark: (id) => focusLandmarkById(id),
     resetOverview: () => resetOverview(),
     placeDecoration: (kind, x, z) => {
@@ -543,7 +726,7 @@ function bootstrapVillage(): void {
         stepFrame(step);
         remaining -= step;
       }
-      renderer.render(scene, camera);
+      postFX.render();
     },
     setPaused: (paused: boolean) => {
       loopPaused = paused;
@@ -557,6 +740,8 @@ function bootstrapVillage(): void {
         mode: currentMode,
         mood: currentMood,
         snow: currentSnow,
+        plaque: currentPlaque,
+        zenMode,
         decorCount: environment.getDecorationCount(),
         selectedLandmarkId: selectedLandmark ? selectedLandmark.id : null,
         landmarkIds: landmarks.landmarks.map((l) => l.id),
@@ -609,7 +794,7 @@ function bootstrapVillage(): void {
     if (loopPaused) return;
     const dt = Math.min(clock.getDelta(), 0.05);
     stepFrame(dt);
-    renderer.render(scene, camera);
+    postFX.render();
   };
 
   animate();

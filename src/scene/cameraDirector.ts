@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AppMode, CameraDirector, LandmarkInfo } from '../types/village';
 
-const HERO_POSITION = new THREE.Vector3(0, 20.4, 30.2);
-const HERO_TARGET = new THREE.Vector3(0, 0.45, 0.6);
+const HERO_POSITION = new THREE.Vector3(0, 19.6, 39.4);
+const HERO_TARGET = new THREE.Vector3(0, 0.0, 2.8);
 
 const TRANSITION_DURATION = 0.85;
 const MAX_PAN_RADIUS = 14.0;

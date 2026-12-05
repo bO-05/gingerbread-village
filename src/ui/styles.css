@@ -992,7 +992,7 @@
 }
 
 .gv-zen-pill.is-visible {
-  opacity: 0.35;
+  opacity: 0.66;
   visibility: visible;
   pointer-events: auto;
   transform: translateY(0);

@@ -25,6 +25,10 @@ const FLAT_ZONES: Array<{ x: number; z: number; rInner: number; rOuter: number }
   { x: 9.2, z: -3.8, rInner: 3.1, rOuter: 4.3 },     // St. Cinnamon Chapel
   { x: -8.8, z: 5.2, rInner: 2.9, rOuter: 4.1 },     // Peppermint Apothecary
   { x: 8.8, z: 5.2, rInner: 2.9, rOuter: 4.1 },      // Nutcracker Toyshop
+  { x: -6.0, z: -2.2, rInner: 1.5, rOuter: 2.5 },    // Windmill cobblestone lane
+  { x: 6.0, z: -2.2, rInner: 1.5, rOuter: 2.5 },     // Chapel cobblestone lane
+  { x: -6.0, z: 3.5, rInner: 1.5, rOuter: 2.5 },     // Apothecary cobblestone lane
+  { x: 6.0, z: 3.5, rInner: 1.5, rOuter: 2.5 },      // Toyshop cobblestone lane
   { x: 5.0, z: -8.2, rInner: 1.9, rOuter: 3.0 },     // Candy Market Stall
   { x: -5.2, z: -8.0, rInner: 1.7, rOuter: 2.8 },    // Snowman Duo
   { x: 3.75, z: 6.25, rInner: 1.2, rOuter: 2.1 },    // East Pond Bench
@@ -380,20 +384,25 @@ function buildBrassNameplate(mats: VillageMaterials): {
     name: 'brassNameplateFace',
     map: plaqueTex,
     bumpMap: plaqueBump,
-    bumpScale: 0.018,
-    roughness: 0.3,
-    metalness: 0.8
+    bumpScale: 0.02,
+    roughness: 0.34,
+    metalness: 0.56,
+    emissive: new THREE.Color('#6b4b1a'),
+    emissiveIntensity: 0.26
   });
 
-  // Curved cylindrical segment hugging the south (+Z) walnut rim at r = 19.69
-  const arcSpan = 0.275;
-  const plaqueH = 0.82;
-  const rOuter = 19.69;
-  const rBack = 19.63;
+  // Curved museum-beveled brass plaque angled upward (~30deg) along the south (+Z) walnut rim
+  const arcSpan = 0.33;
+  const plaqueH = 0.94;
+  const centerY = -0.08;
+  const rTop = 19.56;
+  const rBottom = 20.08;
+  const rBackTop = 19.5;
+  const rBackBottom = 20.02;
 
   const faceGeo = new THREE.CylinderGeometry(
-    rOuter,
-    rOuter - 0.04,
+    rTop,
+    rBottom,
     plaqueH,
     36,
     1,
@@ -402,12 +411,12 @@ function buildBrassNameplate(mats: VillageMaterials): {
     arcSpan
   );
   const faceMesh = new THREE.Mesh(faceGeo, faceMat);
-  faceMesh.position.y = -0.34;
+  faceMesh.position.y = centerY;
   group.add(faceMesh);
 
   const bezelGeo = new THREE.CylinderGeometry(
-    rBack,
-    rBack - 0.04,
+    rBackTop,
+    rBackBottom,
     plaqueH + 0.1,
     36,
     1,
@@ -416,30 +425,31 @@ function buildBrassNameplate(mats: VillageMaterials): {
     arcSpan + 0.016
   );
   const bezelMesh = new THREE.Mesh(bezelGeo, mats.brassPlaque);
-  bezelMesh.position.y = -0.34;
+  bezelMesh.position.y = centerY;
   group.add(bezelMesh);
 
   for (const dy of [plaqueH * 0.5 + 0.02, -(plaqueH * 0.5 + 0.02)]) {
     const segCount = 24;
     const pts: THREE.Vector3[] = [];
-    const rEdge = dy > 0 ? rOuter - 0.01 : rOuter - 0.05;
+    const rEdge = dy > 0 ? rTop - 0.01 : rBottom + 0.01;
     for (let i = 0; i <= segCount; i++) {
       const a = -arcSpan * 0.5 - 0.006 + (i / segCount) * (arcSpan + 0.012);
-      pts.push(new THREE.Vector3(Math.sin(a) * rEdge, -0.34 + dy, Math.cos(a) * rEdge));
+      pts.push(new THREE.Vector3(Math.sin(a) * rEdge, centerY + dy, Math.cos(a) * rEdge));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const barGeo = new THREE.TubeGeometry(curve, 24, 0.032, 8, false);
+    const barGeo = new THREE.TubeGeometry(curve, 24, 0.036, 8, false);
     const barMesh = new THREE.Mesh(barGeo, mats.brassPlaque);
     group.add(barMesh);
   }
 
-  const rivetGeo = new THREE.SphereGeometry(0.052, 10, 8);
+  const rivetGeo = new THREE.SphereGeometry(0.055, 10, 8);
   const rivetAngles = [-arcSpan * 0.44, arcSpan * 0.44];
-  const rivetYs = [-0.34 + plaqueH * 0.34, -0.34 - plaqueH * 0.34];
+  const rivetFracs = [0.16, 0.84]; // 0 = top, 1 = bottom
   for (const a of rivetAngles) {
-    for (const ry of rivetYs) {
+    for (const frac of rivetFracs) {
       const rivet = new THREE.Mesh(rivetGeo, mats.brassPlaque);
-      const rRivet = rOuter + 0.01;
+      const ry = centerY + plaqueH * (0.5 - frac);
+      const rRivet = THREE.MathUtils.lerp(rTop, rBottom, frac) + 0.014;
       rivet.position.set(Math.sin(a) * rRivet, ry, Math.cos(a) * rRivet);
       group.add(rivet);
     }
