@@ -1,127 +1,618 @@
 import * as THREE from 'three';
+import './ui/styles.css';
 import { createVillageMaterials } from './scene/materials';
-import {
-  createCandyCane,
-  createFrostedPineTree,
-  createGumdrop,
-  createIcingBeadLine,
-  createPipedWindow,
-  createScallopedEaves
-} from './scene/geometryHelpers';
-import type { AppMode, SnowIntensity, VillageMood } from './types/village';
+import { buildVillageEnvironment } from './scene/environment';
+import { buildVillageLandmarks } from './scene/buildings';
+import { createDeliveryGame } from './game/deliveryGame';
+import { createSoundEngine } from './audio/soundEngine';
+import { createCameraDirector } from './scene/cameraDirector';
+import { mountVillageUI } from './ui/AppUI';
+import type {
+  AppMode,
+  DecorKind,
+  DeliveryTarget,
+  GameSnapshot,
+  GameStatus,
+  LandmarkId,
+  LandmarkInfo,
+  SnowIntensity,
+  VillageMood
+} from './types/village';
 
-interface BootstrapState {
-  mode: AppMode;
-  mood: VillageMood;
-  snow: SnowIntensity;
+const MOOD_WINDOW_GLOW: Record<VillageMood, number> = {
+  dusk: 1.15,
+  night: 1.85,
+  morning: 0.35
+};
+
+const LANDMARK_ACTION_TOASTS: Record<LandmarkId, string> = {
+  bakery: 'Hearth ovens stoked — cardamom steam drifts over the square.',
+  windmill: 'An alpine gust catches the wafer-latticed sails!',
+  chapel: 'The cast-caramel steeple bell chimes across the snowdrifts.',
+  apothecary: 'Spiced peppermint elixir shimmers behind the scalloped shutters.',
+  toyshop: 'Clockwork marzipan toys spring to life in the bow window!',
+  pond: 'Lanternlight ripples across the poured sugar-glass pond.'
+};
+
+const LANDMARK_SPARKLE_COLORS: Record<LandmarkId, number> = {
+  bakery: 0xffcf70,
+  windmill: 0xd8f0ff,
+  chapel: 0xffd27d,
+  apothecary: 0x9ef5d0,
+  toyshop: 0xff8a7a,
+  pond: 0xa8e8ff
+};
+
+const CLICK_DRAG_THRESHOLD_PX = 6;
+
+interface VillageDebugAPI {
+  setMood: (mood: VillageMood) => void;
+  setMode: (mode: AppMode) => void;
+  setSnow: (intensity: SnowIntensity) => void;
+  focusLandmark: (id: LandmarkId) => boolean;
+  resetOverview: () => void;
+  placeDecoration: (kind: DecorKind, x: number, z: number) => boolean;
+  triggerLandmarkAction: (id: LandmarkId) => boolean;
+  startGame: () => void;
+  steerGame: (x: number | null, z?: number) => void;
+  stepSimulation: (seconds: number) => void;
+  setPaused: (paused: boolean) => void;
+  getStats: () => {
+    mode: AppMode;
+    mood: VillageMood;
+    snow: SnowIntensity;
+    decorCount: number;
+    selectedLandmarkId: LandmarkId | null;
+    landmarkIds: LandmarkId[];
+    game: GameSnapshot;
+    sleigh: { x: number; y: number; z: number; heading: number; speed: number };
+    camera: { x: number; y: number; z: number };
+    drawCalls: number;
+    triangles: number;
+  };
 }
 
-function bootstrapScaffoldPreview(): void {
+declare global {
+  interface Window {
+    __village?: VillageDebugAPI;
+  }
+}
+
+function resolveLandmarkId(obj: THREE.Object3D | null): LandmarkId | null {
+  let cursor: THREE.Object3D | null = obj;
+  while (cursor) {
+    const id = cursor.userData?.landmarkId as LandmarkId | undefined;
+    if (id) return id;
+    cursor = cursor.parent;
+  }
+  return null;
+}
+
+function bootstrapVillage(): void {
   const canvas = document.getElementById('village-canvas') as HTMLCanvasElement | null;
-  if (!canvas) return;
+  const uiRoot = document.getElementById('ui-root') as HTMLElement | null;
+  if (!canvas || !uiRoot) {
+    throw new Error('Missing #village-canvas or #ui-root mount elements.');
+  }
 
-  const state: BootstrapState = {
-    mode: 'explore',
-    mood: 'dusk',
-    snow: 'flurry'
-  };
-
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // --- 1. WebGL Renderer & Scene ---
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.12;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#1c120d');
 
-  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
-  camera.position.set(0, 4.2, 8.2);
-  camera.lookAt(0, 1.2, 0);
-
-  const hemi = new THREE.HemisphereLight('#ffd8b0', '#2a1d2e', 0.85);
-  scene.add(hemi);
-
-  const keyLight = new THREE.DirectionalLight('#ffdfba', 1.8);
-  keyLight.position.set(6, 10, 7);
-  keyLight.castShadow = true;
-  scene.add(keyLight);
-
-  const mats = createVillageMaterials();
-  mats.setWindowGlow(state.mood === 'morning' ? 0.5 : 1.35);
-
-  const stage = new THREE.Group();
-  scene.add(stage);
-
-  // Miniature walnut + snow platter swatch demonstrating scaffold PBR materials & helpers
-  const platter = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, 0.35, 48), mats.walnutPlatter);
-  platter.position.y = -0.18;
-  platter.receiveShadow = true;
-  stage.add(platter);
-
-  const snowDisc = new THREE.Mesh(new THREE.CylinderGeometry(3.15, 3.2, 0.08, 48), mats.powderedSnow);
-  snowDisc.position.y = 0.02;
-  snowDisc.receiveShadow = true;
-  stage.add(snowDisc);
-
-  // Sample gingerbread facade + roof + scalloped eaves + piped arched window
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.5, 1.5), mats.gingerbreadWall);
-  wall.position.set(0, 0.78, -0.3);
-  wall.castShadow = true;
-  wall.receiveShadow = true;
-  stage.add(wall);
-
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 1.1, 4), mats.gingerbreadRoof);
-  roof.rotation.y = Math.PI * 0.25;
-  roof.position.set(0, 2.05, -0.3);
-  roof.castShadow = true;
-  stage.add(roof);
-
-  const eaves = createScallopedEaves(2.05, 0.09, mats.royalIcing);
-  eaves.position.set(0, 1.53, 0.48);
-  stage.add(eaves);
-
-  const win = createPipedWindow(0.65, 0.82, mats, true);
-  win.position.set(0, 0.84, 0.45);
-  stage.add(win);
-
-  const ridgeIcing = createIcingBeadLine(
-    [new THREE.Vector3(-0.96, 1.54, 0.46), new THREE.Vector3(0.96, 1.54, 0.46)],
-    0.045,
-    0.075,
-    mats.royalIcing
+  const camera = new THREE.PerspectiveCamera(
+    42,
+    window.innerWidth / Math.max(window.innerHeight, 1),
+    0.2,
+    260
   );
-  stage.add(ridgeIcing);
 
-  const pine = createFrostedPineTree(2.2, 0.75, mats, true);
-  pine.position.set(-1.65, 0.05, 0.25);
-  stage.add(pine);
+  // --- 2. Build 6 Subsystems ---
+  const materials = createVillageMaterials();
+  const environment = buildVillageEnvironment(scene, materials);
+  const landmarks = buildVillageLandmarks(materials);
+  scene.add(landmarks.group);
+  environment.registerChimneys(landmarks.chimneys);
 
-  const cane = createCandyCane(1.15, 0.06, mats.peppermintStripe);
-  cane.position.set(1.45, 0.05, 0.6);
-  stage.add(cane);
+  const allObstacles = [...environment.obstacles, ...landmarks.obstacles];
 
-  const drop = createGumdrop(0.24, 0.28, mats.gumdropRuby);
-  drop.position.set(1.1, 0.05, 1.15);
-  stage.add(drop);
+  const sound = createSoundEngine();
+  const cameraDirector = createCameraDirector(camera, renderer.domElement);
 
+  // --- 3. Application State ---
+  let currentMode: AppMode = 'explore';
+  let currentMood: VillageMood = 'dusk';
+  let currentSnow: SnowIntensity = 'flurry';
+  let selectedDecorKind: DecorKind = 'gumdrop';
+  let selectedLandmark: LandmarkInfo | null = null;
+  let currentLandmarkGlow = MOOD_WINDOW_GLOW[currentMood];
+  let prevGameStatus: GameStatus = 'idle';
+  let audioUnlocked = false;
+
+  landmarks.setMoodWindowGlow(currentLandmarkGlow);
+
+  const landmarkById = new Map<LandmarkId, LandmarkInfo>();
+  const interactiveMeshes: THREE.Object3D[] = [];
+  for (const lm of landmarks.landmarks) {
+    landmarkById.set(lm.id, lm);
+    for (const mesh of lm.interactiveMeshes) {
+      interactiveMeshes.push(mesh);
+    }
+  }
+
+  const unlockAudioOnce = (): void => {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    sound.unlock();
+  };
+
+  // --- 4. Cocoa Delivery Mini-Game ---
+  let ui!: ReturnType<typeof mountVillageUI>;
+
+  const deliveryGame = createDeliveryGame(scene, materials, {
+    targets: landmarks.deliveryTargets,
+    obstacles: allObstacles,
+    platterPlayRadius: 13.0,
+    onDelivery: (target: DeliveryTarget, combo: number, points: number) => {
+      sound.playDeliveryChime(combo);
+      landmarks.triggerLandmarkReaction(target.landmarkId);
+      environment.spawnSparkleBurst(
+        new THREE.Vector3(target.position.x, target.position.y + 0.9, target.position.z),
+        0xffd978,
+        36
+      );
+      const comboSuffix = combo > 1 ? ` · ${combo}x Combo!` : '';
+      ui.showToast(`Delivered to ${target.name}! +${points}${comboSuffix}`);
+    },
+    onBoostPickup: () => {
+      sound.playBoostShimmer();
+      ui.showToast('Peppermint Rush! Sleigh speed boosted.');
+    },
+    onBump: () => {
+      sound.playBumpThud();
+    },
+    onStateChange: (snapshot: GameSnapshot) => {
+      if (prevGameStatus === 'playing' && snapshot.status === 'finished') {
+        sound.playGameFinish();
+      }
+      prevGameStatus = snapshot.status;
+      if (ui) {
+        ui.updateGame(snapshot);
+      }
+    }
+  });
+
+  // --- 5. Mode & Mood Orchestration ---
+  const applyMood = (mood: VillageMood, playClick = false): void => {
+    currentMood = mood;
+    environment.setMood(mood);
+    ui.setMood(mood);
+    if (playClick) sound.playUiClick();
+  };
+
+  const applySnow = (intensity: SnowIntensity, playClick = false): void => {
+    currentSnow = intensity;
+    environment.setSnowIntensity(intensity);
+    ui.setSnow(intensity);
+    if (playClick) sound.playUiClick();
+  };
+
+  const triggerLandmarkAction = (id: LandmarkId): boolean => {
+    const lm = landmarkById.get(id);
+    if (!lm) return false;
+    landmarks.triggerLandmarkReaction(id);
+    sound.playLandmarkChime(id);
+    const sparkleOrigin = lm.position.clone().add(new THREE.Vector3(0, 1.9, 0));
+    environment.spawnSparkleBurst(sparkleOrigin, LANDMARK_SPARKLE_COLORS[id], 34);
+    ui.showToast(LANDMARK_ACTION_TOASTS[id]);
+    return true;
+  };
+
+  const focusLandmarkById = (id: LandmarkId): boolean => {
+    const lm = landmarkById.get(id);
+    if (!lm) return false;
+    if (currentMode === 'game') {
+      applyMode('explore');
+    }
+    selectedLandmark = lm;
+    cameraDirector.focusLandmark(lm);
+    ui.showLandmark(lm);
+    return true;
+  };
+
+  const resetOverview = (): void => {
+    selectedLandmark = null;
+    ui.showLandmark(null);
+    cameraDirector.resetOverview();
+  };
+
+  const startDeliveryRun = (): void => {
+    selectedLandmark = null;
+    ui.showLandmark(null);
+    ui.setHoverLabel(null);
+    currentMode = 'game';
+    ui.setMode('game');
+    cameraDirector.setMode('game');
+    deliveryGame.start();
+    sound.playGameStart();
+    canvas.style.cursor = 'pointer';
+  };
+
+  const applyMode = (nextMode: AppMode, playClick = false): void => {
+    if (nextMode === 'game') {
+      startDeliveryRun();
+      return;
+    }
+
+    const wasGame = currentMode === 'game';
+    currentMode = nextMode;
+
+    if (wasGame) {
+      deliveryGame.stop();
+    }
+
+    if (nextMode === 'decorate') {
+      selectedLandmark = null;
+      ui.showLandmark(null);
+      ui.setHoverLabel(null);
+      canvas.style.cursor = 'crosshair';
+    } else {
+      canvas.style.cursor = 'grab';
+    }
+
+    ui.setMode(nextMode);
+    cameraDirector.setMode(nextMode);
+    if (playClick) sound.playUiClick();
+  };
+
+  // --- 6. Mount Editorial UI ---
+  ui = mountVillageUI(uiRoot, {
+    onModeChange: (mode) => {
+      unlockAudioOnce();
+      applyMode(mode, mode !== 'game');
+    },
+    onMoodChange: (mood) => {
+      unlockAudioOnce();
+      applyMood(mood, true);
+    },
+    onSnowChange: (intensity) => {
+      unlockAudioOnce();
+      applySnow(intensity, true);
+    },
+    onMuteToggle: () => {
+      unlockAudioOnce();
+      const nextMuted = !sound.isMuted();
+      sound.setMuted(nextMuted);
+      ui.setMuted(nextMuted);
+      if (!nextMuted) sound.playUiClick();
+    },
+    onSelectDecorKind: (kind) => {
+      unlockAudioOnce();
+      selectedDecorKind = kind;
+      sound.playUiClick();
+    },
+    onUndoDecor: () => {
+      unlockAudioOnce();
+      if (environment.undoDecoration()) {
+        ui.setDecorCount(environment.getDecorationCount());
+        sound.playUiClick();
+      }
+    },
+    onClearDecor: () => {
+      unlockAudioOnce();
+      if (environment.getDecorationCount() > 0) {
+        environment.clearDecorations();
+        ui.setDecorCount(0);
+        sound.playUiClick();
+        ui.showToast('Cleared placed treats from the snow.');
+      }
+    },
+    onLandmarkAction: (id) => {
+      unlockAudioOnce();
+      triggerLandmarkAction(id);
+    },
+    onCloseLandmark: () => {
+      unlockAudioOnce();
+      resetOverview();
+      sound.playUiClick();
+    },
+    onStartGame: () => {
+      unlockAudioOnce();
+      startDeliveryRun();
+    },
+    onExitGame: () => {
+      unlockAudioOnce();
+      applyMode('explore', true);
+    },
+    onResetCamera: () => {
+      unlockAudioOnce();
+      resetOverview();
+      sound.playUiClick();
+    }
+  });
+
+  ui.setMode(currentMode);
+  ui.setMood(currentMood);
+  ui.setSnow(currentSnow);
+  ui.setMuted(sound.isMuted());
+  ui.setDecorCount(environment.getDecorationCount());
+
+  // --- 7. Pointer, Raycasting & Input Wiring ---
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+  const snowPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const planeHit = new THREE.Vector3();
+
+  let pointerDownActive = false;
+  let pointerDownX = 0;
+  let pointerDownY = 0;
+  let isGameSteering = false;
+
+  const updatePointerNdc = (clientX: number, clientY: number): void => {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(rect.width, 1);
+    const h = Math.max(rect.height, 1);
+    pointerNdc.x = ((clientX - rect.left) / w) * 2 - 1;
+    pointerNdc.y = -((clientY - rect.top) / h) * 2 + 1;
+  };
+
+  const raycastLandmark = (clientX: number, clientY: number): LandmarkInfo | null => {
+    updatePointerNdc(clientX, clientY);
+    raycaster.setFromCamera(pointerNdc, camera);
+    const hits = raycaster.intersectObjects(interactiveMeshes, false);
+    for (let i = 0; i < hits.length; i++) {
+      const id = resolveLandmarkId(hits[i].object);
+      if (id) {
+        return landmarkById.get(id) ?? null;
+      }
+    }
+    return null;
+  };
+
+  const raycastSnowPlane = (clientX: number, clientY: number): THREE.Vector3 | null => {
+    updatePointerNdc(clientX, clientY);
+    raycaster.setFromCamera(pointerNdc, camera);
+    return raycaster.ray.intersectPlane(snowPlane, planeHit) ? planeHit.clone() : null;
+  };
+
+  const onFirstInteraction = (): void => {
+    unlockAudioOnce();
+  };
+  window.addEventListener('pointerdown', onFirstInteraction, { capture: true, once: true });
+  window.addEventListener('keydown', onFirstInteraction, { capture: true, once: true });
+
+  canvas.style.cursor = 'grab';
+
+  canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    unlockAudioOnce();
+    pointerDownActive = true;
+    pointerDownX = e.clientX;
+    pointerDownY = e.clientY;
+
+    if (currentMode === 'game') {
+      isGameSteering = true;
+      canvas.style.cursor = 'grabbing';
+      const hit = raycastSnowPlane(e.clientX, e.clientY);
+      deliveryGame.setPointerTarget(hit);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e: PointerEvent) => {
+    if (currentMode === 'game') {
+      if (isGameSteering) {
+        const hit = raycastSnowPlane(e.clientX, e.clientY);
+        deliveryGame.setPointerTarget(hit);
+        canvas.style.cursor = 'grabbing';
+      } else {
+        canvas.style.cursor = 'pointer';
+      }
+      ui.setHoverLabel(null);
+      return;
+    }
+
+    if (currentMode === 'decorate') {
+      canvas.style.cursor = pointerDownActive ? 'grabbing' : 'crosshair';
+      ui.setHoverLabel(null);
+      return;
+    }
+
+    // Explore mode
+    if (pointerDownActive) {
+      const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+      if (dragDist >= CLICK_DRAG_THRESHOLD_PX) {
+        canvas.style.cursor = 'grabbing';
+        ui.setHoverLabel(null);
+        return;
+      }
+    }
+
+    const hovered = raycastLandmark(e.clientX, e.clientY);
+    if (hovered) {
+      canvas.style.cursor = 'pointer';
+      ui.setHoverLabel(hovered.name, e.clientX, e.clientY);
+    } else {
+      canvas.style.cursor = 'grab';
+      ui.setHoverLabel(null);
+    }
+  });
+
+  const handlePointerRelease = (e: PointerEvent): void => {
+    if (isGameSteering) {
+      isGameSteering = false;
+      deliveryGame.setPointerTarget(null);
+      if (currentMode === 'game') {
+        canvas.style.cursor = 'pointer';
+      }
+    }
+
+    if (!pointerDownActive) return;
+    pointerDownActive = false;
+
+    const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+    if (dragDist >= CLICK_DRAG_THRESHOLD_PX || e.target !== canvas) {
+      if (currentMode === 'explore') canvas.style.cursor = 'grab';
+      if (currentMode === 'decorate') canvas.style.cursor = 'crosshair';
+      return;
+    }
+
+    if (currentMode === 'explore') {
+      const hitLandmark = raycastLandmark(e.clientX, e.clientY);
+      if (hitLandmark) {
+        selectedLandmark = hitLandmark;
+        cameraDirector.focusLandmark(hitLandmark);
+        ui.showLandmark(hitLandmark);
+        ui.setHoverLabel(null);
+        sound.playUiClick();
+      }
+    } else if (currentMode === 'decorate') {
+      updatePointerNdc(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObject(environment.snowSurface, false);
+      if (hits.length > 0) {
+        const placed = environment.placeDecoration(selectedDecorKind, hits[0].point);
+        if (placed) {
+          sound.playDecorPop();
+          ui.setDecorCount(environment.getDecorationCount());
+        } else {
+          ui.showToast('Pick an open snowy spot away from buildings, the pond, or tracks.');
+        }
+      } else {
+        ui.showToast('Click directly on the snowy village platter to place a treat.');
+      }
+    }
+  };
+
+  window.addEventListener('pointerup', handlePointerRelease);
+  window.addEventListener('pointercancel', handlePointerRelease);
+
+  canvas.addEventListener('pointerleave', () => {
+    ui.setHoverLabel(null);
+  });
+
+  // --- 8. Resize Handler ---
   const onResize = (): void => {
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const w = Math.max(window.innerWidth, 1);
+    const h = Math.max(window.innerHeight, 1);
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
   };
   window.addEventListener('resize', onResize);
 
+  // --- 9. Debug & Visual QA API ---
+  window.__village = {
+    setMood: (mood) => applyMood(mood, false),
+    setMode: (mode) => applyMode(mode, false),
+    setSnow: (intensity) => applySnow(intensity, false),
+    focusLandmark: (id) => focusLandmarkById(id),
+    resetOverview: () => resetOverview(),
+    placeDecoration: (kind, x, z) => {
+      const placed = environment.placeDecoration(kind, new THREE.Vector3(x, 0, z));
+      if (placed) {
+        ui.setDecorCount(environment.getDecorationCount());
+        return true;
+      }
+      return false;
+    },
+    triggerLandmarkAction: (id) => triggerLandmarkAction(id),
+    startGame: () => startDeliveryRun(),
+    steerGame: (x, z = 0) => {
+      if (x === null) {
+        deliveryGame.setPointerTarget(null);
+      } else {
+        deliveryGame.setPointerTarget(new THREE.Vector3(x, 0, z));
+      }
+    },
+    stepSimulation: (seconds: number) => {
+      let remaining = Math.max(0, seconds);
+      while (remaining > 1e-4) {
+        const step = Math.min(remaining, 0.05);
+        stepFrame(step);
+        remaining -= step;
+      }
+      renderer.render(scene, camera);
+    },
+    setPaused: (paused: boolean) => {
+      loopPaused = paused;
+      if (!paused) {
+        clock.getDelta();
+      }
+    },
+    getStats: () => {
+      const sleigh = deliveryGame.getSleighTransform();
+      return {
+        mode: currentMode,
+        mood: currentMood,
+        snow: currentSnow,
+        decorCount: environment.getDecorationCount(),
+        selectedLandmarkId: selectedLandmark ? selectedLandmark.id : null,
+        landmarkIds: landmarks.landmarks.map((l) => l.id),
+        game: deliveryGame.getSnapshot(),
+        sleigh: {
+          x: Number(sleigh.position.x.toFixed(2)),
+          y: Number(sleigh.position.y.toFixed(2)),
+          z: Number(sleigh.position.z.toFixed(2)),
+          heading: Number(sleigh.heading.toFixed(3)),
+          speed: Number(sleigh.speed.toFixed(2))
+        },
+        camera: {
+          x: Number(camera.position.x.toFixed(2)),
+          y: Number(camera.position.y.toFixed(2)),
+          z: Number(camera.position.z.toFixed(2))
+        },
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles
+      };
+    }
+  };
+
+  // --- 10. Main Animation Loop ---
   const clock = new THREE.Clock();
-  const tick = (): void => {
-    requestAnimationFrame(tick);
+  let elapsed = 0;
+  let loopPaused = false;
+
+  const stepFrame = (dt: number): void => {
+    elapsed += dt;
+
+    // Smoothly sync landmark point-light warmth with the sky & window glass mood
+    const targetGlow = MOOD_WINDOW_GLOW[currentMood];
+    const glowLerp = 1 - Math.exp(-3.0 * dt);
+    currentLandmarkGlow = THREE.MathUtils.lerp(currentLandmarkGlow, targetGlow, glowLerp);
+    landmarks.setMoodWindowGlow(currentLandmarkGlow);
+
+    environment.update(dt, elapsed);
+    landmarks.update(dt, elapsed, currentMood);
+    deliveryGame.update(dt, elapsed, camera);
+
+    if (currentMode === 'game') {
+      const sleigh = deliveryGame.getSleighTransform();
+      cameraDirector.followTarget(sleigh.position, sleigh.heading, dt);
+    }
+    cameraDirector.update(dt);
+  };
+
+  const animate = (): void => {
+    requestAnimationFrame(animate);
+    if (loopPaused) return;
     const dt = Math.min(clock.getDelta(), 0.05);
-    stage.rotation.y += dt * 0.22;
+    stepFrame(dt);
     renderer.render(scene, camera);
   };
-  tick();
+
+  animate();
 }
 
-bootstrapScaffoldPreview();
+bootstrapVillage();

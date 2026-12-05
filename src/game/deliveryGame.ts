@@ -143,8 +143,8 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
 
   // Warm snow ground glow disc
   const groundTex = createRadialGlowTexture(
-    'rgba(255, 224, 138, 0.85)',
-    'rgba(255, 186, 78, 0.32)'
+    'rgba(255, 210, 110, 0.56)',
+    'rgba(255, 174, 62, 0.18)'
   );
   textures.push(groundTex);
   const groundMat = new THREE.MeshBasicMaterial({
@@ -344,7 +344,7 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
 
     ribbonMesh.rotation.y = elapsed * 0.65;
     ribbonTex.offset.x = (elapsed * 0.18) % 1;
-    ribbonMat.opacity = 0.62 + Math.sin(elapsed * 2.8) * 0.14;
+    ribbonMat.opacity = 0.38 + Math.sin(elapsed * 2.8) * 0.08;
 
     helixMesh.rotation.y = -elapsed * 1.1;
 
@@ -363,7 +363,7 @@ function createPorchBeacon(mats: VillageMaterials): PorchBeacon {
       sm.scale.setScalar(Math.max(0.001, Math.sin(t * Math.PI) * (0.7 + t * 0.85)));
     }
 
-    light.intensity = 1.85 + Math.sin(elapsed * 4.2) * 0.35;
+    light.intensity = 1.25 + Math.sin(elapsed * 4.2) * 0.22;
   };
 
   const setVisible = (visible: boolean): void => {

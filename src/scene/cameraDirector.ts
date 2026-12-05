@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AppMode, CameraDirector, LandmarkInfo } from '../types/village';
 
-const HERO_POSITION = new THREE.Vector3(0, 18.5, 25.5);
-const HERO_TARGET = new THREE.Vector3(0, 1.0, 0);
+const HERO_POSITION = new THREE.Vector3(0, 20.4, 30.2);
+const HERO_TARGET = new THREE.Vector3(0, 0.45, 0.6);
 
 const TRANSITION_DURATION = 0.85;
 const MAX_PAN_RADIUS = 14.0;
@@ -42,7 +42,7 @@ export function createCameraDirector(
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.minDistance = 7.5;
-  controls.maxDistance = 44;
+  controls.maxDistance = 48;
   controls.maxPolarAngle = Math.PI * 0.44;
   controls.minPolarAngle = 0.22;
   controls.panSpeed = 0.6;

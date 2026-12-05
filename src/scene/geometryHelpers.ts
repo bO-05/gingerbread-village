@@ -94,7 +94,7 @@ export function createIcingBeadLine(
     }
   }
 
-  const sphereGeo = new THREE.SphereGeometry(safeRadius, 10, 8);
+  const sphereGeo = new THREE.SphereGeometry(safeRadius, 7, 5);
   const mesh = new THREE.InstancedMesh(sphereGeo, material, positions.length);
   mesh.name = 'icingBeadLine';
 
@@ -146,7 +146,7 @@ export function createScallopedEaves(
   const count = Math.max(2, Math.floor(safeLen / step));
   const actualStep = safeLen / count;
 
-  const lobeGeo = new THREE.SphereGeometry(r * 0.78, 12, 10);
+  const lobeGeo = new THREE.SphereGeometry(r * 0.78, 8, 6);
   const lobes = new THREE.InstancedMesh(lobeGeo, material, count);
   lobes.castShadow = true;
   lobes.receiveShadow = true;
@@ -495,8 +495,8 @@ function createScallopedConeGeometry(
   fluteDepth: number,
   droopAmount: number
 ): THREE.BufferGeometry {
-  const radialSegs = lobes * 4;
-  const heightSegs = 6;
+  const radialSegs = lobes * 3;
+  const heightSegs = 4;
   const geo = new THREE.CylinderGeometry(
     topRadius,
     bottomRadius,

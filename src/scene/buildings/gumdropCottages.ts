@@ -401,6 +401,17 @@ export function buildPeppermintApothecary(mats: VillageMaterials): BuiltLandmark
   backWin.position.set(-0.35, 1.02, -bodyD * 0.5);
   root.add(backWin);
 
+  // Cozy southern-facing gable window above the firewood stack so the cottage glows warmly from hero view
+  const westWin = createPipedWindow(0.66, 0.72, mats, true);
+  westWin.rotation.y = -Math.PI * 0.5;
+  westWin.position.set(-bodyW * 0.5, 1.14, 0.05);
+  root.add(westWin);
+
+  const westAtticWin = createPipedWindow(0.46, 0.5, mats, true);
+  westAtticWin.rotation.y = -Math.PI * 0.5;
+  westAtticWin.position.set(-bodyW * 0.5, 2.26, -0.1);
+  root.add(westAtticWin);
+
   // 8. Pretzel Firewood Stack tucked beside the west wall
   const woodGroup = new THREE.Group();
   woodGroup.name = 'pretzelFirewoodStack';
